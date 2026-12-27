@@ -5,6 +5,10 @@ marked.setOptions({ breaks: true });
 const state = {
   people: [],
   selectedPersonId: null,
+  skills: [],
+  selectedSkillId: null,
+  savedSkill: { name: '', content: '' },
+  skillBeforeAi: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -54,18 +58,15 @@ async function showAlert(options) {
 
 
 function showTab(tab) {
-  el('tab-people').classList.toggle('active', tab === 'people');
-  el('tab-tailor').classList.toggle('active', tab === 'tailor');
-  el('tab-jobs').classList.toggle('active', tab === 'jobs');
-  for (const name of ['people', 'tailor', 'jobs']) {
+  for (const name of ['people', 'skills', 'tailor', 'jobs']) {
+    el(`tab-${name}`).classList.toggle('active', tab === name);
     el(`tab-${name}`).setAttribute('aria-pressed', String(tab === name));
+    el(`${name}-panel`).classList.toggle('hidden', tab !== name);
   }
-  el('people-panel').classList.toggle('hidden', tab !== 'people');
-  el('tailor-panel').classList.toggle('hidden', tab !== 'tailor');
-  el('jobs-panel').classList.toggle('hidden', tab !== 'jobs');
 }
 
 el('tab-people').addEventListener('click', () => showTab('people'));
+el('tab-skills').addEventListener('click', () => showTab('skills'));
 el('tab-tailor').addEventListener('click', () => showTab('tailor'));
 el('tab-jobs').addEventListener('click', () => {
   showTab('jobs');
@@ -113,6 +114,7 @@ function renderPersonSelect() {
       select.value = previous;
     }
   }
+  renderSkillSelect();
 }
 
 async function selectPerson(id) {
@@ -214,6 +216,211 @@ el('delete-cv-btn').addEventListener('click', withLoading('Deleting your profile
   el('cv-error').textContent = '';
 }));
 
+// Which skill each person last used, so a new job description reuses it.
+const SKILL_CHOICES_KEY = 'tailor.skillByPerson';
+
+function readSkillChoices() {
+  try {
+    return JSON.parse(localStorage.getItem(SKILL_CHOICES_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberSkillChoice(personId, skillId) {
+  if (!personId) return;
+  try {
+    localStorage.setItem(SKILL_CHOICES_KEY, JSON.stringify({ ...readSkillChoices(), [personId]: skillId }));
+  } catch {
+    // Storage can be blocked; the choice still applies to the current selection.
+  }
+}
+
+function renderSkillSelect() {
+  const select = el('skill-select');
+  select.innerHTML = '';
+  for (const skill of state.skills) {
+    const opt = document.createElement('option');
+    opt.value = skill.id;
+    opt.textContent = skill.name;
+    select.appendChild(opt);
+  }
+  const remembered = readSkillChoices()[el('person-select').value];
+  if (state.skills.some((skill) => String(skill.id) === remembered)) {
+    select.value = remembered;
+  }
+}
+
+el('person-select').addEventListener('change', renderSkillSelect);
+el('skill-select').addEventListener('change', () => {
+  rememberSkillChoice(el('person-select').value, el('skill-select').value);
+});
+el('manage-skills-btn').addEventListener('click', () => showTab('skills'));
+
+async function fetchJson(url, options = {}) {
+  const res = await fetch(url, {
+    method: options.method || 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const body = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error(body.error || 'Something went wrong. Please try again.');
+  return body;
+}
+
+async function loadSkills() {
+  return withLoading('Loading resume skills…', async () => {
+    state.skills = await fetchJson('/api/skills');
+    renderSkillsList();
+    renderSkillSelect();
+  })();
+}
+
+function renderSkillsList() {
+  const ul = el('skills-list');
+  ul.innerHTML = '';
+  for (const skill of state.skills) {
+    const selected = skill.id === state.selectedSkillId;
+    const li = document.createElement('li');
+    li.classList.toggle('selected', selected);
+    const button = document.createElement('button');
+    button.className = 'person-button';
+    button.textContent = skill.name;
+    button.setAttribute('aria-pressed', String(selected));
+    button.addEventListener('click', () => openSkill(skill.id));
+    li.appendChild(button);
+    ul.appendChild(li);
+  }
+}
+
+// Shows a skill in the editor. `saved` is what the server holds, used to spot unsaved edits.
+function showSkill({ id = null, name = '', content = '', builtIn = false }, saved = { name, content }) {
+  state.selectedSkillId = id;
+  state.savedSkill = { name: saved.name, content: saved.content };
+  state.skillBeforeAi = null;
+  el('skill-editor-title').textContent = id === null ? 'New skill' : name;
+  el('skill-name').value = name;
+  el('skill-content').value = content;
+  el('skill-name').readOnly = builtIn;
+  el('skill-content').readOnly = builtIn;
+  el('skill-built-in-tag').classList.toggle('hidden', !builtIn);
+  el('skill-ai').classList.toggle('hidden', builtIn);
+  el('save-skill-btn').classList.toggle('hidden', builtIn);
+  el('copy-skill-btn').classList.toggle('hidden', id === null);
+  el('use-skill-btn').classList.toggle('hidden', id === null);
+  el('delete-skill-btn').classList.toggle('hidden', builtIn || id === null);
+  el('skill-request').value = '';
+  for (const errorId of ['skill-error', 'skill-ai-error', 'skill-ai-status']) el(errorId).textContent = '';
+  renderSkillAi();
+  renderSkillsList();
+}
+
+function renderSkillAi() {
+  const hasContent = Boolean(el('skill-content').value.trim());
+  el('skill-request-label').textContent = hasContent ? 'Ask AI to change this skill' : 'Describe the job or resume you want';
+  el('skill-request').placeholder = hasContent
+    ? 'e.g. Put certifications first and keep it to one page'
+    : 'e.g. Make a resume skill for hospital nurse jobs. You can also paste a job post or your own criteria.';
+  el('generate-skill-btn').textContent = hasContent ? 'Update with AI' : 'Draft with AI';
+  el('undo-skill-btn').classList.toggle('hidden', !state.skillBeforeAi);
+}
+
+function skillHasUnsavedEdits() {
+  return el('skill-name').value !== state.savedSkill.name || el('skill-content').value !== state.savedSkill.content;
+}
+
+async function confirmLeaveSkill() {
+  if (!skillHasUnsavedEdits()) return true;
+  const answer = await showAlert({ icon: 'warning', titleText: 'Discard unsaved changes?', text: 'Your edits to this resume skill will be lost.', showCancelButton: true, confirmButtonText: 'Discard changes', cancelButtonText: 'Keep editing', focusCancel: true });
+  return answer.isConfirmed;
+}
+
+async function openSkill(id) {
+  if (id === state.selectedSkillId || !(await confirmLeaveSkill())) return;
+  await withLoading('Loading the resume skill…', async () => {
+    showSkill(await fetchJson(`/api/skills/${id}`));
+  })();
+}
+
+el('new-skill-btn').addEventListener('click', async () => {
+  if (await confirmLeaveSkill()) showSkill({});
+});
+
+el('copy-skill-btn').addEventListener('click', () => {
+  const copy = { name: `${el('skill-name').value} (copy)`, content: el('skill-content').value };
+  showSkill(copy, { name: '', content: '' });
+  el('skill-name').focus();
+});
+
+el('skill-content').addEventListener('input', renderSkillAi);
+
+el('generate-skill-btn').addEventListener('click', withLoading('Writing your resume skill…', async () => {
+  const request = el('skill-request').value.trim();
+  el('skill-ai-error').textContent = '';
+  el('skill-ai-status').textContent = '';
+  if (!request) {
+    el('skill-ai-error').textContent = 'Tell the AI what you want first.';
+    return;
+  }
+
+  const current = { name: el('skill-name').value, content: el('skill-content').value };
+  try {
+    const draft = await fetchJson('/api/skills/generate', { method: 'POST', body: { request, current } });
+    state.skillBeforeAi = current;
+    el('skill-name').value = draft.name;
+    el('skill-content').value = draft.content;
+    el('skill-request').value = '';
+    el('skill-ai-status').textContent = 'Done. Review and edit it below, then save.';
+    renderSkillAi();
+  } catch (err) {
+    el('skill-ai-error').textContent = err.message;
+  }
+}));
+
+el('undo-skill-btn').addEventListener('click', () => {
+  el('skill-name').value = state.skillBeforeAi.name;
+  el('skill-content').value = state.skillBeforeAi.content;
+  state.skillBeforeAi = null;
+  el('skill-ai-status').textContent = '';
+  renderSkillAi();
+});
+
+el('save-skill-btn').addEventListener('click', withLoading('Saving your resume skill…', async () => {
+  const body = { name: el('skill-name').value.trim(), content: el('skill-content').value.trim() };
+  el('skill-error').textContent = '';
+  if (!body.name || !body.content) {
+    el('skill-error').textContent = 'Give the skill a name and some criteria first.';
+    return;
+  }
+  try {
+    const id = state.selectedSkillId;
+    const saved = await fetchJson(id === null ? '/api/skills' : `/api/skills/${id}`, { method: id === null ? 'POST' : 'PUT', body });
+    showSkill(saved);
+    await loadSkills();
+    await showAlert({ icon: 'success', titleText: 'Successfully saved' });
+  } catch (err) {
+    el('skill-error').textContent = err.message;
+  }
+}));
+
+el('delete-skill-btn').addEventListener('click', withLoading('Deleting the resume skill…', async () => {
+  const answer = await showAlert({ icon: 'warning', titleText: 'Delete this skill?', text: `${state.savedSkill.name} will be permanently deleted.`, showCancelButton: true, confirmButtonText: 'Delete skill', focusCancel: true });
+  if (!answer.isConfirmed) return;
+  await fetchJson(`/api/skills/${state.selectedSkillId}`, { method: 'DELETE' });
+  showSkill({});
+  await loadSkills();
+}));
+
+el('use-skill-btn').addEventListener('click', () => {
+  if (skillHasUnsavedEdits()) {
+    el('skill-error').textContent = 'Save your changes first, so the studio uses them.';
+    return;
+  }
+  el('skill-select').value = String(state.selectedSkillId);
+  rememberSkillChoice(el('person-select').value, String(state.selectedSkillId));
+  showTab('tailor');
+});
+
 el('tailor-btn').addEventListener('click', withLoading('Tailoring your resume…', async () => {
   const personId = el('person-select').value;
   const jobDescription = el('job-description').value.trim();
@@ -230,7 +437,7 @@ el('tailor-btn').addEventListener('click', withLoading('Tailoring your resume…
     const res = await fetch('/api/tailor', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personId, jobDescription }),
+      body: JSON.stringify({ personId, jobDescription, skillId: el('skill-select').value || undefined }),
     });
     const body = await res.json();
     if (!res.ok) {
@@ -478,3 +685,5 @@ function renderJobRowEdit(tr, job) {
 el('jobs-person-select').addEventListener('change', loadJobsForSelectedPerson);
 
 loadPeople();
+loadSkills();
+showSkill({});
