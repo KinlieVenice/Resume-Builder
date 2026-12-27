@@ -13,8 +13,9 @@
     <p class="nav-label">YOUR WORKSPACE</p>
     <nav aria-label="Workspace">
       <button id="tab-people" class="tab-btn active" aria-controls="people-panel" aria-pressed="true"><span aria-hidden="true">01</span> People <span class="nav-arrow" aria-hidden="true">↗</span></button>
-      <button id="tab-tailor" class="tab-btn" aria-controls="tailor-panel" aria-pressed="false"><span aria-hidden="true">02</span> Resume studio <span class="nav-arrow" aria-hidden="true">↗</span></button>
-      <button id="tab-jobs" class="tab-btn" aria-controls="jobs-panel" aria-pressed="false"><span aria-hidden="true">03</span> Job tracker <span class="nav-arrow" aria-hidden="true">↗</span></button>
+      <button id="tab-skills" class="tab-btn" aria-controls="skills-panel" aria-pressed="false"><span aria-hidden="true">02</span> Resume skills <span class="nav-arrow" aria-hidden="true">↗</span></button>
+      <button id="tab-tailor" class="tab-btn" aria-controls="tailor-panel" aria-pressed="false"><span aria-hidden="true">03</span> Resume studio <span class="nav-arrow" aria-hidden="true">↗</span></button>
+      <button id="tab-jobs" class="tab-btn" aria-controls="jobs-panel" aria-pressed="false"><span aria-hidden="true">04</span> Job tracker <span class="nav-arrow" aria-hidden="true">↗</span></button>
     </nav>
     <div class="sidebar-note"><span class="asterisk" aria-hidden="true">✳</span><p>Your next chapter<br>starts here.</p><small>A little intention.<br>A better application.</small></div>
     <div class="sidebar-footer">TAILOR / CAREER WORKSPACE</div>
@@ -28,7 +29,7 @@
       <div class="people-list">
         <p class="eyebrow">PROFILE LIBRARY</p><h2>Who’s up next?</h2>
         <ul id="people-list" aria-label="Saved profiles"></ul>
-        <button id="new-person-btn">+ Add person</button>
+        <button id="new-person-btn" class="add-btn">+ Add person</button>
         <label for="upload-pdf-input" id="upload-label" class="upload-label"><span aria-hidden="true">↑</span> Import a resume <small>Choose a PDF to get started</small></label>
         <input type="file" id="upload-pdf-input" accept="application/pdf" class="file-input" />
         <div id="upload-status" class="upload-progress hidden" role="status" aria-live="polite"><span class="upload-spinner" aria-hidden="true"></span><div><strong>Extracting your resume…</strong><small>Please wait. Your profile will appear in the editor when ready.</small></div></div>
@@ -47,16 +48,56 @@
     </div>
   </main>
 
+  <main id="skills-panel" class="panel hidden">
+    <div class="page-heading"><h1>Resume skills</h1></div>
+    <div class="section-line"><span>YOUR CRITERIA</span><span>Set the rules once. Use them for every job.</span></div>
+    <div class="people-layout">
+      <div class="people-list">
+        <p class="eyebrow">SKILL LIBRARY</p><h2>What kind of role?</h2>
+        <ul id="skills-list" aria-label="Resume skills"></ul>
+        <button id="new-skill-btn" class="add-btn">+ New skill</button>
+      </div>
+      <div class="cv-editor">
+        <div class="card-heading"><div><p class="eyebrow">RESUME SKILL</p><h2 id="skill-editor-title">New skill</h2></div><span id="skill-built-in-tag" class="format-tag hidden">BUILT-IN</span></div>
+        <p class="hint">A resume skill tells the AI how to write a resume: which sections to use, what to highlight, tone and length. It never adds facts that aren’t in the profile.</p>
+        <div id="skill-ai" class="skill-ai">
+          <label for="skill-request" id="skill-request-label" class="editor-label">Describe the job or resume you want</label>
+          <textarea id="skill-request" rows="4"></textarea>
+          <div class="cv-editor-actions">
+            <button id="generate-skill-btn">Draft with AI</button>
+            <button id="undo-skill-btn" class="hidden">Undo AI change</button>
+          </div>
+          <p id="skill-ai-status" class="status" role="status"></p>
+          <p id="skill-ai-error" class="error" role="alert"></p>
+        </div>
+        <label for="skill-name" class="editor-label">Skill name</label>
+        <input type="text" id="skill-name" placeholder="e.g. Registered nurse" />
+        <label for="skill-content" class="editor-label">Criteria</label>
+        <textarea id="skill-content" rows="18" placeholder="Write your own criteria here, or let AI draft them above…"></textarea>
+        <div class="cv-editor-actions">
+          <button id="save-skill-btn" class="primary">Save skill</button>
+          <button id="copy-skill-btn">Make an editable copy</button>
+          <button id="use-skill-btn">Use in Resume studio ↗</button>
+          <button id="delete-skill-btn" class="danger">Delete</button>
+        </div>
+        <p id="skill-error" class="error" role="alert"></p>
+      </div>
+    </div>
+  </main>
+
   <main id="tailor-panel" class="panel hidden">
     <div class="page-heading"><h1>Resume studio</h1></div>
     <div class="section-line"><span>RESUME STUDIO</span><span>A considered application starts here.</span></div>
-    <div class="studio-intro"><span aria-hidden="true">✳</span><p><strong>One profile. New possibilities.</strong><br>Choose a person, add the role, and tailor. Review your resume and compatibility before exporting.</p></div>
+    <div class="studio-intro"><span aria-hidden="true">✳</span><p><strong>One profile. New possibilities.</strong><br>Choose a person and a resume skill, add the role, and tailor. Review your resume and compatibility before exporting.</p></div>
     <div class="tailor-controls">
       <label for="person-select">01 — Choose your profile</label>
       <select id="person-select"></select>
-      <label for="job-description">02 — Tell us about the opportunity</label>
+      <label for="skill-select">02 — Choose a resume skill</label>
+      <select id="skill-select" aria-describedby="skill-select-hint"></select>
+      <p id="skill-select-hint" class="hint">Sets how the resume is written. We’ll remember your choice for this person. <button id="manage-skills-btn" class="link-btn">Create or edit skills</button></p>
+      <label for="job-description">03 — Tell us about the opportunity</label>
       <textarea id="job-description" rows="10" placeholder="Paste the job description here"></textarea>
-      <label for="job-link">03 — Job link <span class="optional">(optional)</span></label>
+      <label for="job-link">04 — Job link <span class="optional">(optional)</span></label>
       <input type="text" id="job-link" placeholder="https://..." />
       <button id="tailor-btn" class="primary">Tailor my resume ↗</button>
       <p id="tailor-error" class="error" role="alert"></p>

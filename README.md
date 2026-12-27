@@ -20,11 +20,24 @@ Data (people, master CVs, job applications) is stored in `data/resume-tailor.db`
    - **+ Add person** — paste their full master CV as JSON by hand (name, contact, summary, skills, experience, projects, education).
 
    Either way, review/edit the JSON then click Save. Add as many people as you want — not limited to any fixed number.
-2. **Tailor tab** — pick a person, paste a job description, click Tailor.
-3. Review/edit the generated resume in the textarea — it's built only from facts in that person's master CV (see `prompts/SKILL.md` for the exact rules the model follows).
-4. Check the Compatibility panel for the match % and which requirements were and weren't found in the master CV.
-5. Click "Preview & Print PDF" to save the final resume as a PDF via your browser's print dialog.
-6. **Jobs tab** — pick a person, paste a job posting's full text plus its link, click "Save this job". AI fills in Job Title, Company, Brief Desc, and Salary (left blank if the posting doesn't state it) — Date Applied and Status ("Submitted") are set automatically. Every cell is directly editable, and rows can be deleted.
+2. **Resume skills tab** — a resume skill is the set of criteria the AI follows when writing a resume (sections, emphasis, tone, length). Two are built in: **Software engineering** and **General (any job)**. To add your own:
+   - click **+ New skill** and write the criteria yourself, or
+   - describe the job (or paste a job post) and click **Draft with AI**, then edit it by hand or ask the AI for changes. Nothing is saved until you click Save skill.
+   - To customize a built-in, open it and click **Make an editable copy**.
+3. **Resume studio tab** — pick a person and a resume skill, paste a job description, click Tailor my resume. The skill you pick is remembered for that person in your browser, so later job descriptions reuse it.
+4. Review/edit the generated resume in the textarea — it's built only from facts in that person's master CV, whichever skill you use.
+5. Check the Compatibility panel for the match % and which requirements were and weren't found in the master CV.
+6. Click "Export as PDF" to save the final resume via your browser's print dialog, or "Save as Word" for a `.docx`.
+7. Click "Save job" to add the posting to the **Job tracker tab**. AI fills in Job Title, Company, Brief Desc, and Salary (left blank if the posting doesn't state it) — Date Applied and Status ("Submitted") are set automatically. Rows can be edited and deleted.
+
+## Prompts
+
+Files in `prompts/` are read on every request, so edits apply without a restart:
+
+- `SKILL.md` — the built-in Software engineering skill, a complete prompt on its own
+- `GENERAL.md` — the built-in General skill
+- `CORE.md` — rules added in front of every skill except Software engineering: no invented facts, plus the output format the app needs. Users can't change these from the UI.
+- `BUILD_SKILL.md` — how the AI drafts and revises skills
 
 ## Tests
 

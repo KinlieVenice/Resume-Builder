@@ -9,6 +9,8 @@ const { tailorWithOpenRouter } = require('./lib/openrouterClient');
 const { extractTextFromPdf, buildExtractMessages, parseExtractResponse } = require('./lib/extractCv');
 const { renderDocxBuffer } = require('./lib/exportDocx');
 const { listJobs, findJobByLink, createJob, updateJob, deleteJob, parseJobFields } = require('./lib/jobsStore');
+const { getSkill, listSkills, createSkill, updateSkill, deleteSkill } = require('./lib/skillsStore');
+const { composeSkillText, buildSkillMessages, parseSkillResponse } = require('./lib/skillBuilder');
 const { openDb } = require('./lib/db');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -20,6 +22,9 @@ function todayDate() {
 function createApp({
   db,
   skillPath,
+  generalSkillPath,
+  coreRulesPath,
+  buildSkillPath,
   extractSkillPath,
   extractJobSkillPath,
   apiKey,
@@ -28,11 +33,42 @@ function createApp({
   tailorFn = tailorWithOpenRouter,
   extractFn = tailorWithOpenRouter,
   jobExtractFn = tailorWithOpenRouter,
+  skillBuildFn = tailorWithOpenRouter,
   pdfParseImpl,
 }) {
   const app = express();
   app.use(express.json());
   app.use(express.static(path.join(__dirname, 'public')));
+
+  // Prompt files are read per request, so edits apply without a restart.
+  const builtInSkills = [
+    { id: 'software', name: 'Software engineering', file: skillPath },
+    { id: 'general', name: 'General (any job)', file: generalSkillPath },
+  ];
+
+  function findSkill(id) {
+    const builtIn = builtInSkills.find((skill) => skill.id === id);
+    if (builtIn) {
+      return { id, name: builtIn.name, content: fs.readFileSync(builtIn.file, 'utf8'), builtIn: true };
+    }
+    return { ...getSkill(db, id), builtIn: false };
+  }
+
+  // The software skill file is already a complete prompt; every other skill
+  // is guidance that runs on top of the core rules.
+  function skillPrompt(id) {
+    const skill = findSkill(id);
+    if (skill.id === 'software') return skill.content;
+    return composeSkillText({ ...skill, coreText: fs.readFileSync(coreRulesPath, 'utf8') });
+  }
+
+  function readSkillFields(body) {
+    const { name, content } = body || {};
+    if (typeof name !== 'string' || typeof content !== 'string' || !name.trim() || !content.trim()) {
+      return null;
+    }
+    return { name: name.trim(), content: content.trim() };
+  }
 
   app.get('/api/people', (req, res) => {
     res.json(listPeople(db));
@@ -85,19 +121,20 @@ function createApp({
   });
 
   app.post('/api/tailor', async (req, res) => {
-    const { personId, jobDescription } = req.body || {};
+    const { personId, jobDescription, skillId = 'software' } = req.body || {};
     if (!personId || !jobDescription) {
       return res.status(400).json({ error: 'personId and jobDescription are required' });
     }
 
     let cv;
+    let skillText;
     try {
       cv = readCV(db, personId);
+      skillText = skillPrompt(skillId);
     } catch (err) {
       return res.status(404).json({ error: err.message });
     }
 
-    const skillText = fs.readFileSync(skillPath, 'utf8');
     const messages = buildTailorMessages({ skillText, cv, jobDescription });
 
     try {
@@ -107,6 +144,63 @@ function createApp({
     } catch (err) {
       res.status(502).json({ error: err.message });
     }
+  });
+
+  app.get('/api/skills', (req, res) => {
+    res.json([
+      ...builtInSkills.map(({ id, name }) => ({ id, name, builtIn: true })),
+      ...listSkills(db).map((skill) => ({ ...skill, builtIn: false })),
+    ]);
+  });
+
+  app.get('/api/skills/:id', (req, res) => {
+    try {
+      res.json(findSkill(req.params.id));
+    } catch (err) {
+      res.status(404).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/skills', (req, res) => {
+    const fields = readSkillFields(req.body);
+    if (!fields) {
+      return res.status(400).json({ error: 'name and content are required' });
+    }
+    res.status(201).json({ ...createSkill(db, fields), builtIn: false });
+  });
+
+  // Drafts or revises a skill with AI. Nothing is saved until the user saves it.
+  app.post('/api/skills/generate', async (req, res) => {
+    const { request, current } = req.body || {};
+    if (typeof request !== 'string' || !request.trim()) {
+      return res.status(400).json({ error: 'request is required' });
+    }
+
+    try {
+      const builderText = fs.readFileSync(buildSkillPath, 'utf8');
+      const messages = buildSkillMessages({ builderText, request: request.trim(), current });
+      const raw = await skillBuildFn({ apiKey, model, messages, baseUrl });
+      res.json(parseSkillResponse(raw));
+    } catch (err) {
+      res.status(502).json({ error: err.message });
+    }
+  });
+
+  app.put('/api/skills/:id', (req, res) => {
+    const fields = readSkillFields(req.body);
+    if (!fields) {
+      return res.status(400).json({ error: 'name and content are required' });
+    }
+    try {
+      res.json({ ...updateSkill(db, req.params.id, fields), builtIn: false });
+    } catch (err) {
+      res.status(404).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/skills/:id', (req, res) => {
+    deleteSkill(db, req.params.id);
+    res.status(204).end();
   });
 
   app.post('/api/extract-cv', upload.single('pdf'), async (req, res) => {
@@ -220,6 +314,9 @@ if (require.main === module) {
   const app = createApp({
     db,
     skillPath: path.join(__dirname, 'prompts', 'SKILL.md'),
+    generalSkillPath: path.join(__dirname, 'prompts', 'GENERAL.md'),
+    coreRulesPath: path.join(__dirname, 'prompts', 'CORE.md'),
+    buildSkillPath: path.join(__dirname, 'prompts', 'BUILD_SKILL.md'),
     extractSkillPath: path.join(__dirname, 'prompts', 'EXTRACT.md'),
     extractJobSkillPath: path.join(__dirname, 'prompts', 'EXTRACT_JOB.md'),
     apiKey,

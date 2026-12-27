@@ -11,7 +11,7 @@ function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'resume-tailor-test-'));
 }
 
-function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn } = {}) {
+function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn, skillBuildFn } = {}) {
   const db = openDb(':memory:');
   const skillPath = path.join(tmpDir(), 'SKILL.md');
   fs.writeFileSync(skillPath, 'TEST SKILL RULES');
@@ -19,9 +19,17 @@ function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn } = 
   fs.writeFileSync(extractSkillPath, 'TEST EXTRACT RULES');
   const extractJobSkillPath = path.join(tmpDir(), 'EXTRACT_JOB.md');
   fs.writeFileSync(extractJobSkillPath, 'TEST EXTRACT JOB RULES');
+  const promptFile = (name, text) => {
+    const file = path.join(tmpDir(), name);
+    fs.writeFileSync(file, text);
+    return file;
+  };
   const app = createApp({
     db,
     skillPath,
+    generalSkillPath: promptFile('GENERAL.md', 'TEST GENERAL RULES'),
+    coreRulesPath: promptFile('CORE.md', 'TEST CORE RULES'),
+    buildSkillPath: promptFile('BUILD_SKILL.md', 'TEST BUILDER RULES'),
     extractSkillPath,
     extractJobSkillPath,
     apiKey: 'test-key',
@@ -31,6 +39,7 @@ function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn } = 
     extractFn,
     pdfParseImpl,
     jobExtractFn,
+    skillBuildFn,
   });
   return { app, db };
 }
@@ -406,6 +415,121 @@ test('DELETE /api/jobs/:id removes the row', async () => {
 
     const listRes = await fetch(`${base}/api/jobs?personId=ada-lovelace`);
     assert.deepEqual(await listRes.json(), []);
+  } finally {
+    server.close();
+  }
+});
+
+async function send(url, method, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  return { status: res.status, body: res.status === 204 ? null : await res.json() };
+}
+
+test('skills API lists built-ins first and round-trips a custom skill', async () => {
+  const { app } = makeApp();
+  const { server, base } = await listen(app);
+  try {
+    const created = await send(`${base}/api/skills`, 'POST', { name: ' Nurse ', content: 'Licenses first' });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.name, 'Nurse');
+    const url = `${base}/api/skills/${created.body.id}`;
+
+    const list = await send(`${base}/api/skills`, 'GET');
+    assert.deepEqual(list.body.map((s) => [s.name, s.builtIn]), [
+      ['Software engineering', true], ['General (any job)', true], ['Nurse', false],
+    ]);
+
+    assert.equal((await send(url, 'PUT', { name: 'ICU nurse', content: 'ICU first' })).status, 200);
+    assert.deepEqual((await send(url, 'GET')).body, { id: created.body.id, name: 'ICU nurse', content: 'ICU first', builtIn: false });
+
+    assert.equal((await send(url, 'DELETE')).status, 204);
+    assert.equal((await send(url, 'GET')).status, 404);
+    assert.equal((await send(url, 'PUT', { name: 'x', content: 'y' })).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('skills API rejects blank fields and cannot change a built-in', async () => {
+  const { app } = makeApp();
+  const { server, base } = await listen(app);
+  try {
+    assert.equal((await send(`${base}/api/skills`, 'POST', { name: 'Nurse', content: '  ' })).status, 400);
+    assert.equal((await send(`${base}/api/skills/general`, 'PUT', { name: 'x', content: 'y' })).status, 404);
+    await send(`${base}/api/skills/general`, 'DELETE');
+    assert.equal((await send(`${base}/api/skills/general`, 'GET')).body.content, 'TEST GENERAL RULES');
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/tailor uses the chosen skill on top of the core rules', async () => {
+  const systems = [];
+  const tailorFn = async ({ messages }) => {
+    systems.push(messages[0].content);
+    return '## RESUME\n# Ada\n\n## MATCH_REPORT\n- ✅ Care — yes';
+  };
+  const { app } = makeApp({ tailorFn });
+  const { server, base } = await listen(app);
+  try {
+    await send(`${base}/api/people`, 'POST', { name: 'Ada' });
+    const { body: skill } = await send(`${base}/api/skills`, 'POST', { name: 'Nurse', content: 'Licenses first' });
+    const tailor = (skillId) => send(`${base}/api/tailor`, 'POST', { personId: 'ada', jobDescription: 'Ward', skillId });
+
+    // The browser sends the id as a string, straight from the <select>.
+    assert.equal((await tailor(String(skill.id))).status, 200);
+    assert.match(systems[0], /^TEST CORE RULES[\s\S]*Nurse[\s\S]*Licenses first/);
+    assert.ok(!systems[0].includes('TEST SKILL RULES'));
+
+    await tailor('general');
+    assert.match(systems[1], /^TEST CORE RULES[\s\S]*TEST GENERAL RULES/);
+
+    await tailor('software');
+    assert.equal(systems[2], 'TEST SKILL RULES');
+
+    assert.equal((await tailor('999')).status, 404);
+    assert.equal(systems.length, 3, 'an unknown skill must not fall back to another one');
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/skills/generate drafts and revises without saving', async () => {
+  const calls = [];
+  const skillBuildFn = async ({ messages }) => {
+    calls.push(messages);
+    return '## SKILL_NAME\nNurse\n\n## SKILL_CONTENT\n## Sections\n- Licenses first';
+  };
+  const { app } = makeApp({ skillBuildFn });
+  const { server, base } = await listen(app);
+  try {
+    const url = `${base}/api/skills/generate`;
+    const draft = await send(url, 'POST', { request: 'nurse jobs' });
+    assert.deepEqual(draft.body, { name: 'Nurse', content: '## Sections\n- Licenses first' });
+    assert.equal(calls[0][0].content, 'TEST BUILDER RULES');
+    assert.ok(!calls[0][1].content.includes('CURRENT SKILL'));
+
+    await send(url, 'POST', { request: 'one page', current: draft.body });
+    assert.match(calls[1][1].content, /CURRENT SKILL[\s\S]*Licenses first[\s\S]*REQUESTED CHANGE:\none page/);
+
+    assert.equal((await send(url, 'POST', { request: ' ' })).status, 400);
+    assert.equal((await send(`${base}/api/skills`, 'GET')).body.length, 2);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/skills/generate returns 502 when the model reply is unusable', async () => {
+  const { app } = makeApp({ skillBuildFn: async () => 'Sure! What kind of nurse?' });
+  const { server, base } = await listen(app);
+  try {
+    const res = await send(`${base}/api/skills/generate`, 'POST', { request: 'nurse' });
+    assert.equal(res.status, 502);
+    assert.match(res.body.error, /missing ## SKILL_NAME/);
   } finally {
     server.close();
   }

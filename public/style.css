@@ -43,7 +43,7 @@ h2 { font-size: 23px; font-family: 'Playfair Display', Georgia, serif; font-weig
 .people-list ul:empty::after { content: 'A fresh start. Add your first profile below.'; display: block; font-size: 12px; line-height: 1.8; color: var(--muted); padding: 12px 0; }
 .person-button { width: 100%; text-align: left; border-color: transparent; background: transparent; overflow-wrap: anywhere; }
 .people-list li.selected .person-button { background: #fffef9; border-color: #c8ceba; }
-#new-person-btn { width: 100%; background: #283e2d; color: white; border-color: #283e2d; font-size: 12px; }
+.add-btn { width: 100%; background: #283e2d; color: white; border-color: #283e2d; font-size: 12px; }
 .upload-label { display: block; text-align: center; padding: 22px 8px; margin-top: 16px; border: 1px dashed #acb49b; border-radius: 5px; font-size: 12px; }
 .upload-label > span { display: block; font-size: 24px; margin-bottom: 7px; }
 .upload-label small { display: block; color: var(--muted); font-size: 10px; margin-top: 7px; }
@@ -73,6 +73,14 @@ textarea::placeholder, input::placeholder { color: #747b6d; }
 .primary:hover { background: #95391d; border-color: #95391d; }
 #save-cv-btn span { margin-left: 25px; }
 button.danger { color: #aa3c2b; background: transparent; border-color: #e5cec3; }
+input[type="text"][readonly], textarea[readonly] { background: #eceee4; }
+#skill-name { width: 100%; margin-bottom: 20px; }
+#skill-content { min-height: 280px; }
+.skill-ai { padding: 20px; margin-bottom: 24px; background: #e9ecdf; border-radius: 6px; }
+.skill-ai .cv-editor-actions { margin-top: 12px; }
+.tailor-controls .hint { margin: 0; }
+.link-btn { border: 0; padding: 0; background: transparent; color: #934122; font-size: inherit; text-decoration: underline; }
+.link-btn:hover { background: transparent; color: #6f2f17; }
 .cv-editor-actions .danger { margin-left: auto; }
 .error { color: #aa3323; font-size: 12px; line-height: 1.6; }
 .error:empty, .status:empty { display: none; }
@@ -105,7 +113,7 @@ a { color: #934122; }
 .jobs-note { margin-top: 18px; }
 @media (min-width: 1600px) { .panel { padding-top: 24px; } }
 @media (max-width: 1100px) { .sidebar { width: 205px; padding-inline: 18px; } .workspace { margin-left: 205px; } .panel { padding: 24px 25px; } .topbar { padding-inline: 25px; } .people-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 16px; } .people-list, .cv-editor { padding: 20px 16px; } }
-@media (max-width: 760px) { .sidebar { position: static; width: 100%; padding: 19px 20px 14px; } .brand { font-size: 26px; } .brand-mark { width: 35px; height: 35px; } .nav-label, .sidebar-note, .sidebar-footer { display: none; } nav { display: flex; margin-top: 20px; gap: 5px; } .tab-btn { flex: 1; padding: 11px 8px; font-size: 11px; gap: 7px; justify-content: center; } .nav-arrow { display: none; } .workspace { margin-left: 0; } .topbar { height: 52px; padding: 0 20px; font-size: 8px; } .workspace-tag { font-size: 9px; } .panel { padding: 20px; } h1 { font-size: 28px; } .section-line { font-size: 9px; } .section-line span + span { max-width: 140px; text-align: right; } .people-layout, .tailor-results { grid-template-columns: 1fr; } .people-list { padding: 22px; } .people-list ul { display: flex; flex-wrap: wrap; gap: 8px; } .people-list h2 { margin-bottom: 10px; } .upload-label { padding: 14px; } .upload-label > span { display: inline; margin-right: 8px; } .cv-editor, .tailor-controls, .resume-column, .match-column { padding: 22px 18px; } .resume-actions button { flex-grow: 1; } }
+@media (max-width: 760px) { .sidebar { position: static; width: 100%; padding: 19px 20px 14px; } .brand { font-size: 26px; } .brand-mark { width: 35px; height: 35px; } .nav-label, .sidebar-note, .sidebar-footer { display: none; } nav { display: grid; grid-template-columns: 1fr 1fr; margin-top: 20px; gap: 5px; } .tab-btn { flex: 1; padding: 11px 8px; font-size: 11px; gap: 7px; justify-content: center; } .nav-arrow { display: none; } .workspace { margin-left: 0; } .topbar { height: 52px; padding: 0 20px; font-size: 8px; } .workspace-tag { font-size: 9px; } .panel { padding: 20px; } h1 { font-size: 28px; } .section-line { font-size: 9px; } .section-line span + span { max-width: 140px; text-align: right; } .people-layout, .tailor-results { grid-template-columns: 1fr; } .people-list { padding: 22px; } .people-list ul { display: flex; flex-wrap: wrap; gap: 8px; } .people-list h2 { margin-bottom: 10px; } .upload-label { padding: 14px; } .upload-label > span { display: inline; margin-right: 8px; } .cv-editor, .tailor-controls, .resume-column, .match-column { padding: 22px 18px; } .resume-actions button { flex-grow: 1; } }
 
 @media print {
   @page {
