@@ -22,7 +22,7 @@
     <div class="sidebar-footer">TAILOR / CAREER WORKSPACE</div>
   </aside>
   <div class="workspace">
-  <header class="topbar"><span>MAKE YOUR EXPERIENCE COUNT</span><span class="workspace-tag"><i></i> Personal workspace</span></header>
+  <header class="topbar"><span>MAKE YOUR EXPERIENCE COUNT</span><span class="workspace-tag"><i></i> <span id="account-name">Personal workspace</span> <button id="logout-btn" class="link-btn">Log out</button></span></header>
   <div id="ai-notice" class="ai-notice hidden"><span>Connect an AI account to import and tailor resumes.</span><button id="ai-notice-btn">Set up your AI ↗</button></div>
   <main id="people-panel" class="panel">
     <div class="page-heading"><h1>People</h1></div>
@@ -198,7 +198,16 @@
     <div class="page-heading"><h1>Settings</h1></div>
     <div class="section-line"><span>YOUR AI</span><span id="ai-current"></span></div>
     <div class="studio-card">
-      <label class="form-field">Connect with<select id="ai-source"><option value="gateway">My own AI account (9router)</option><option value="env">API key in the .env file</option></select></label>
+      <label class="form-field">Connect with<select id="ai-source"><option value="gateway">My own AI account (9router)</option><option value="key">An API key</option><option value="env">The API key in the .env file</option></select></label>
+      <div id="key-steps">
+        <p class="hint">Your key is stored with your account on the computer running this app, and is used only for your account. Your profile and job posts are sent to the service you pick.</p>
+        <p id="key-current" class="status" role="status"></p>
+        <div class="inline-fields">
+          <select id="key-provider" aria-label="AI service"><option value="openrouter">OpenRouter (many models, including Claude)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option></select>
+          <input type="password" id="key-value" autocomplete="off" placeholder="Paste your API key" aria-label="API key" />
+          <button id="save-key-btn">Save key</button><button id="remove-key-btn" class="danger">Remove key</button>
+        </div>
+      </div>
       <div id="gateway-steps">
         <p class="hint">9router runs on this computer and lets you connect an AI account, then use its models here. Your profile and job posts are sent to whichever AI you pick.</p>
         <button id="start-gateway-btn" class="primary">Start 9router</button>
@@ -221,9 +230,9 @@
       <p id="ai-error" class="error" role="alert"></p>
     </div>
 
-    <div class="section-line backup-line"><span>YOUR DATA</span><span>Everything is stored on this computer.</span></div>
+    <div class="section-line backup-line"><span>YOUR DATA</span><span>Only your account can see it in the app.</span></div>
     <div class="studio-card">
-      <p class="hint">A backup holds all people, resume skills and saved jobs. It contains personal details, so keep it somewhere private. AI logins aren’t included.</p>
+      <p class="hint">A backup holds all your people, resume skills and saved jobs. It contains personal details, so keep it somewhere private. AI logins and keys aren’t included.</p>
       <div class="resume-actions">
         <a class="button-link" href="/api/backup" download>Download backup</a>
         <label class="button-link" for="restore-input">Restore a backup</label>
@@ -231,6 +240,17 @@
       </div>
       <p id="backup-error" class="error" role="alert"></p>
     </div>
+
+    <div class="section-line backup-line"><span>YOUR PASSWORD</span><span>Changing it logs you out everywhere else.</span></div>
+    <form id="password-form" class="studio-card">
+      <div class="form-grid">
+        <label class="form-field">Current password<input type="password" id="current-password" autocomplete="current-password" required /></label>
+        <label class="form-field">New password<input type="password" id="new-password" autocomplete="new-password" required minlength="8" /></label>
+      </div>
+      <div class="resume-actions"><button id="change-password-btn">Change password</button></div>
+      <p id="password-status" class="status" role="status"></p>
+      <p id="password-error" class="error" role="alert"></p>
+    </form>
   </main>
 
   </div>

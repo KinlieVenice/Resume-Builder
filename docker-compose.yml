@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
-      - "127.0.0.1:20129:20129" # 9router, for connecting an AI account
+      - "127.0.0.1:20129-20138:20129-20138" # 9router, one port per account
     volumes:
       - ./data:/app/data
     env_file:

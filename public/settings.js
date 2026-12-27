@@ -1,21 +1,29 @@
 'use strict';
 
+// 9router's dashboard is only reachable from the computer that runs the app.
+const onThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+
 const aiState = { info: null, source: null, models: [] };
 
 function renderAi() {
   const { info, source } = aiState;
   const viaGateway = source === 'gateway';
+  const sourceText = { env: 'with the API key in .env', key: 'with your API key', gateway: 'through 9router' };
   const running = Boolean(info.gateway && info.gateway.running);
   el('ai-current').textContent = info.model
-    ? `Now using ${info.model} ${info.source === 'env' ? 'with the API key in .env' : 'through 9router'}.`
+    ? `Now using ${info.model} ${sourceText[info.source]}.`
     : 'No AI is set up yet.';
   el('ai-notice').classList.toggle('hidden', Boolean(info.model));
-  el('ai-source').querySelector('[value="env"]').disabled = !info.envAvailable;
+  el('ai-source').querySelector('[value="env"]').hidden = !info.envAvailable;
+  el('ai-source').querySelector('[value="gateway"]').hidden = !onThisComputer && source !== 'gateway';
   el('ai-source').value = source;
   el('gateway-steps').classList.toggle('hidden', !viaGateway);
   el('start-gateway-btn').classList.toggle('hidden', running);
   el('gateway-login').classList.toggle('hidden', !running);
-  el('model-picker').classList.toggle('hidden', viaGateway && !running);
+  el('key-steps').classList.toggle('hidden', source !== 'key');
+  el('key-current').textContent = info.key ? `Saved: ${el('key-provider').querySelector(`[value="${info.key.provider}"]`).textContent}, key ending in ${info.key.ending}.` : '';
+  el('remove-key-btn').classList.toggle('hidden', !info.key);
+  el('model-picker').classList.toggle('hidden', (viaGateway && !running) || (source === 'key' && !info.key));
   if (running) {
     const { port, password, connections } = info.gateway;
     el('open-gateway-link').href = `http://${window.location.hostname}:${port}/dashboard/providers`;
@@ -45,7 +53,8 @@ function renderModels() {
 
 async function loadAi() {
   aiState.info = await fetchJson('/api/ai');
-  aiState.source = aiState.source || aiState.info.source;
+  const { source, model } = aiState.info;
+  aiState.source = aiState.source || (source === 'gateway' && !model && !onThisComputer ? 'key' : source);
   renderAi();
 }
 
@@ -53,7 +62,8 @@ async function loadModels() {
   el('ai-error').textContent = '';
   aiState.models = [];
   try {
-    if (aiState.source === 'env' || aiState.info.gateway.running) {
+    const { key, gateway } = aiState.info;
+    if (aiState.source === 'env' || (aiState.source === 'key' ? key : gateway.running)) {
       aiState.models = await fetchJson(`/api/ai/models?source=${aiState.source}`);
     }
   } catch (err) {
@@ -88,6 +98,41 @@ el('start-gateway-btn').addEventListener('click', withLoading('Starting 9router�
     el('ai-error').textContent = err.message;
   }
 }));
+
+el('save-key-btn').addEventListener('click', withLoading('Checking your key…', async () => {
+  el('ai-error').textContent = '';
+  el('ai-status').textContent = '';
+  try {
+    await fetchJson('/api/ai/key', { method: 'PUT', body: { provider: el('key-provider').value, apiKey: el('key-value').value } });
+    el('key-value').value = '';
+    await refreshAi();
+  } catch (err) {
+    el('ai-error').textContent = err.message;
+  }
+}));
+
+el('remove-key-btn').addEventListener('click', withLoading('Removing your key…', async () => {
+  await fetchJson('/api/ai/key', { method: 'DELETE' });
+  await refreshAi();
+}));
+
+el('password-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  withLoading('Changing your password…', async () => {
+    el('password-error').textContent = '';
+    el('password-status').textContent = '';
+    try {
+      await fetchJson('/api/account/password', {
+        method: 'PUT',
+        body: { currentPassword: el('current-password').value, newPassword: el('new-password').value },
+      });
+      el('password-form').reset();
+      el('password-status').textContent = '✅ Password changed.';
+    } catch (err) {
+      el('password-error').textContent = err.message;
+    }
+  })();
+});
 
 el('copy-password-btn').addEventListener('click', async () => {
   el('gateway-password').select();
@@ -129,7 +174,7 @@ el('restore-input').addEventListener('change', withLoading('Restoring your backu
   el('backup-error').textContent = '';
   try {
     const backup = JSON.parse(await file.text());
-    const answer = await showAlert({ icon: 'warning', titleText: 'Replace everything with this backup?', text: 'All current people, resume skills and saved jobs will be replaced. Download a backup of them first if you want to keep them.', showCancelButton: true, confirmButtonText: 'Replace everything', focusCancel: true });
+    const answer = await showAlert({ icon: 'warning', titleText: 'Replace everything with this backup?', text: 'All your current people, resume skills and saved jobs will be replaced. Download a backup of them first if you want to keep them.', showCancelButton: true, confirmButtonText: 'Replace everything', focusCancel: true });
     if (!answer.isConfirmed) return;
     const restored = await fetchJson('/api/restore', { method: 'POST', body: backup });
     await showAlert({ icon: 'success', titleText: 'Backup restored', text: `${restored.people} people, ${restored.jobs} jobs, ${restored.skills} resume skills.` });

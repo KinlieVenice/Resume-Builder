@@ -1,7 +1,6 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs');
-const crypto = require('node:crypto');
 const express = require('express');
 const multer = require('multer');
 const { slugify, listPeople, readCV, writeCV, deleteCV } = require('./lib/cvStore');
@@ -13,8 +12,10 @@ const { buildCoverLetterMessages, parseCoverLetterResponse } = require('./lib/co
 const { checkFacts } = require('./lib/factCheck');
 const { exportBackup, restoreBackup } = require('./lib/backup');
 const { getSetting, setSetting } = require('./lib/settingsStore');
-const { listModels, isClaudeSubscriptionModel } = require('./lib/models');
+const { KEY_PROVIDERS, listModels, isClaudeSubscriptionModel } = require('./lib/models');
 const { createGateway } = require('./lib/gateway');
+const { openAccounts } = require('./lib/accounts');
+const { createAccountsApp } = require('./lib/accountsApp');
 const { listJobs, findSavedJob, createJob, updateJob, deleteJob, parseJobFields } = require('./lib/jobsStore');
 const { getSkill, listSkills, createSkill, updateSkill, deleteSkill } = require('./lib/skillsStore');
 const { composeSkillText, buildSkillMessages, parseSkillResponse } = require('./lib/skillBuilder');
@@ -35,19 +36,7 @@ function addDays(isoDate, days) {
 const isIsoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(Date.parse(value));
 
 const FOLLOW_UP_DAYS = 7;
-
-// Optional shared password for when the app is reachable by other people.
-function requirePassword(appPassword) {
-  const digest = (value) => crypto.createHash('sha256').update(value).digest();
-  const expected = digest(appPassword);
-  return (req, res, next) => {
-    const [scheme, encoded] = (req.headers.authorization || '').split(' ');
-    const given = scheme === 'Basic' && encoded ? Buffer.from(encoded, 'base64').toString() : '';
-    if (crypto.timingSafeEqual(digest(given.slice(given.indexOf(':') + 1)), expected)) return next();
-    res.set('WWW-Authenticate', 'Basic realm="Tailor", charset="UTF-8"');
-    return res.status(401).send('Password required');
-  };
-}
+const AI_SOURCES = ['env', 'key', 'gateway'];
 
 function createApp({
   db,
@@ -69,16 +58,14 @@ function createApp({
   testFn = tailorWithOpenRouter,
   listModelsFn = listModels,
   gateway,
-  appPassword,
   pdfParseImpl,
 }) {
   const app = express();
-  if (appPassword) app.use(requirePassword(appPassword));
   app.use('/api/restore', express.json({ limit: '100mb' }));
   app.use(express.json({ limit: '5mb' }));
   app.use(express.static(path.join(__dirname, 'public')));
 
-  // Which AI to use: the key in .env, or whatever the person connected in 9router.
+  // Which AI to use: the key in .env, a key saved in Settings, or an account connected in 9router.
   function aiChoice() {
     const saved = getSetting(db, 'ai') || {};
     const source = saved.source || (apiKey ? 'env' : 'gateway');
@@ -89,6 +76,11 @@ function createApp({
     if (source === 'env') {
       if (!apiKey) throw new Error('There is no API key in .env. Open Settings to connect an AI.');
       return { apiKey, baseUrl };
+    }
+    if (source === 'key') {
+      const saved = getSetting(db, 'aiKey');
+      if (!saved) throw new Error('No API key saved yet. Open Settings to add one.');
+      return { apiKey: saved.apiKey, baseUrl: KEY_PROVIDERS[saved.provider].baseUrl };
     }
     if (!gateway) throw new Error('9router is not available.');
     return gateway.connection();
@@ -316,7 +308,14 @@ function createApp({
 
   app.get('/api/ai', async (req, res) => {
     try {
-      res.json({ ...aiChoice(), envAvailable: Boolean(apiKey), gateway: gateway ? await gateway.status() : null });
+      const savedKey = getSetting(db, 'aiKey');
+      res.json({
+        ...aiChoice(),
+        envAvailable: Boolean(apiKey),
+        // The key itself never leaves the server.
+        key: savedKey ? { provider: savedKey.provider, ending: savedKey.apiKey.slice(-4) } : null,
+        gateway: gateway ? await gateway.status() : null,
+      });
     } catch (err) {
       res.status(502).json({ error: err.message });
     }
@@ -334,7 +333,7 @@ function createApp({
 
   app.get('/api/ai/models', async (req, res) => {
     try {
-      const source = req.query.source === 'env' ? 'env' : 'gateway';
+      const source = AI_SOURCES.includes(req.query.source) ? req.query.source : 'gateway';
       const connection = await aiConnection(source);
       // With nothing connected, 9router lists its whole catalog, none of it usable.
       if (source === 'gateway' && (await gateway.status()).connections === 0) return res.json([]);
@@ -346,7 +345,7 @@ function createApp({
 
   app.put('/api/ai', (req, res) => {
     const { source, model: chosen } = req.body || {};
-    if (!['env', 'gateway'].includes(source) || typeof chosen !== 'string' || !chosen.trim()) {
+    if (!AI_SOURCES.includes(source) || typeof chosen !== 'string' || !chosen.trim()) {
       return res.status(400).json({ error: 'source and model are required' });
     }
     if (isClaudeSubscriptionModel(chosen.trim())) {
@@ -354,6 +353,23 @@ function createApp({
     }
     setSetting(db, 'ai', { source, model: chosen.trim() });
     res.json(aiChoice());
+  });
+
+  app.put('/api/ai/key', (req, res) => {
+    const { provider, apiKey: newKey } = req.body || {};
+    if (!Object.hasOwn(KEY_PROVIDERS, provider) || typeof newKey !== 'string' || !/^[\x21-\x7e]{10,500}$/.test(newKey.trim())) {
+      return res.status(400).json({ error: 'Pick a service and paste its API key.' });
+    }
+    setSetting(db, 'aiKey', { provider, apiKey: newKey.trim() });
+    // A model from the previous service won't exist on the new one.
+    if (aiChoice().source === 'key') setSetting(db, 'ai', { source: 'key', model: null });
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/ai/key', (req, res) => {
+    setSetting(db, 'aiKey', null);
+    if (aiChoice().source === 'key') setSetting(db, 'ai', null);
+    res.status(204).end();
   });
 
   app.post('/api/ai/test', async (req, res) => {
@@ -469,27 +485,49 @@ if (require.main === module) {
   require('dotenv').config();
   // Local-only unless HOST says otherwise: the app holds personal data.
   const host = process.env.HOST || '127.0.0.1';
+  // New data files are readable only by the user running the app.
+  process.umask(0o077);
   const dataDir = path.join(__dirname, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
-  const db = openDb(path.join(dataDir, 'resume-tailor.db'));
-  const gateway = createGateway({ dataDir, host, port: Number(process.env.NINEROUTER_PORT) || undefined });
+  const prompt = (name) => path.join(__dirname, 'prompts', name);
+  const gateways = [];
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
-  process.once('exit', () => gateway.stop());
-  const app = createApp({
-    db,
-    gateway,
-    appPassword: process.env.APP_PASSWORD,
-    coverLetterPath: path.join(__dirname, 'prompts', 'COVER_LETTER.md'),
-    skillPath: path.join(__dirname, 'prompts', 'SKILL.md'),
-    generalSkillPath: path.join(__dirname, 'prompts', 'GENERAL.md'),
-    coreRulesPath: path.join(__dirname, 'prompts', 'CORE.md'),
-    buildSkillPath: path.join(__dirname, 'prompts', 'BUILD_SKILL.md'),
-    extractSkillPath: path.join(__dirname, 'prompts', 'EXTRACT.md'),
-    extractJobSkillPath: path.join(__dirname, 'prompts', 'EXTRACT_JOB.md'),
-    // The placeholder from .env.example is not a real key.
-    apiKey: process.env.OPENROUTER_API_KEY === 'sk-or-...' ? undefined : process.env.OPENROUTER_API_KEY,
-    model: process.env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-5',
-    baseUrl: process.env.OPENROUTER_BASE_URL || undefined,
+  process.once('exit', () => gateways.forEach((gateway) => gateway.stop()));
+
+  // The first account keeps the data from before accounts existed, and is the only one
+  // that can use the API key in .env, since that key belongs to whoever runs the app.
+  const createWorkspace = ({ id }) => {
+    const isOwner = id === 1;
+    const accountDir = isOwner ? dataDir : path.join(dataDir, 'accounts', String(id));
+    fs.mkdirSync(accountDir, { recursive: true, mode: 0o700 });
+    const gateway = createGateway({
+      dataDir: accountDir,
+      host,
+      port: (Number(process.env.NINEROUTER_PORT) || 20129) + id - 1,
+    });
+    gateways.push(gateway);
+    // The placeholder from an old .env.example is not a real key.
+    const envKey = process.env.OPENROUTER_API_KEY === 'sk-or-...' ? undefined : process.env.OPENROUTER_API_KEY;
+    return createApp({
+      db: openDb(path.join(accountDir, 'resume-tailor.db')),
+      gateway,
+      skillPath: prompt('SKILL.md'),
+      generalSkillPath: prompt('GENERAL.md'),
+      coreRulesPath: prompt('CORE.md'),
+      buildSkillPath: prompt('BUILD_SKILL.md'),
+      coverLetterPath: prompt('COVER_LETTER.md'),
+      extractSkillPath: prompt('EXTRACT.md'),
+      extractJobSkillPath: prompt('EXTRACT_JOB.md'),
+      apiKey: isOwner ? envKey : undefined,
+      model: process.env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-5',
+      baseUrl: process.env.OPENROUTER_BASE_URL || undefined,
+    });
+  };
+
+  const app = createAccountsApp({
+    accounts: openAccounts(path.join(dataDir, 'accounts.db')),
+    createWorkspace,
+    signupCode: process.env.SIGNUP_CODE,
   });
   const port = process.env.PORT || 3000;
   app.listen(port, host, () => console.log(`Resume Tailor running at http://localhost:${port}`));

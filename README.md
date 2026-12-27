@@ -10,9 +10,10 @@ Needs Node.js 22.13 or newer.
 
 1. `npm install`
 2. `npm start`
-3. Open http://localhost:3000, go to **Settings**, and connect an AI:
+3. Open http://localhost:3000, create your account, go to **Settings**, and connect an AI:
    - **My own AI account (9router)** — click Start 9router, sign in to its dashboard with the password shown, and connect a provider. Then pick a model and click Save and test. [9router](https://github.com/decolua/9router) is installed with the app and runs only while the app runs.
-   - **API key in .env** — `cp .env.example .env`, fill in `OPENROUTER_API_KEY`, and restart. `OPENROUTER_BASE_URL` can point at any other OpenAI-compatible service.
+   - **An API key** — paste a key from OpenRouter, OpenAI, Google Gemini or Groq.
+   - **API key in .env** (first account only) — `cp .env.example .env`, fill in `OPENROUTER_API_KEY`, and restart. `OPENROUTER_BASE_URL` can point at any other OpenAI-compatible service.
 
 Claude Pro and Max logins are left out of the model list, because [Anthropic doesn't allow them in other apps](https://code.claude.com/docs/en/legal-and-compliance). For Claude, use an Anthropic API key or OpenRouter.
 
@@ -22,7 +23,15 @@ Claude Pro and Max logins are left out of the model list, because [Anthropic doe
 
 ### Letting other people reach it
 
-By default the app only accepts connections from your own computer. To open it up, set `HOST=0.0.0.0` and an `APP_PASSWORD` in `.env`, and put HTTPS in front of it. There are no separate accounts: everyone with the password can see, edit and delete everyone's data.
+By default the app only accepts connections from your own computer. To open it up, set `HOST=0.0.0.0` and a `SIGNUP_CODE` in `.env`, create your own account first, and put HTTPS in front of it, because it holds personal data and passwords. People on other devices should connect their AI with an API key: the 9router dashboard runs on its own port and is meant for use on the same computer.
+
+## Accounts
+
+Everyone creates an account with a username and password. Each account has its own people, resume skills, jobs, backups and AI setup.
+
+- The first account keeps any data from before accounts existed, and is the only one that can use the API key in `.env`.
+- Account data is stored in `data/` for the first account and `data/accounts/<number>/` for the rest. It isn't encrypted, so whoever runs the app can read the files, including saved API keys.
+- Forgotten password: `npm run reset-password -- <username>` prints a new one.
 
 ## Usage
 

@@ -655,17 +655,25 @@ test('a backup restores everything, and a bad one changes nothing', async () => 
   }
 });
 
-test('APP_PASSWORD protects pages and the API', async () => {
-  const { app } = makeApp({ appPassword: 'sesame' });
+test('a person can use their own API key, which is never sent back', async () => {
+  const calls = [];
+  const testFn = async ({ messages, ...ai }) => { calls.push(ai); return 'ready'; };
+  const { app } = makeApp({ testFn, apiKey: undefined });
   const { server, base } = await listen(app);
-  const status = async (path, password) => (await fetch(base + path, {
-    headers: password ? { Authorization: `Basic ${Buffer.from(`me:${password}`).toString('base64')}` } : {},
-  })).status;
   try {
-    assert.equal(await status('/api/people'), 401);
-    assert.equal(await status('/'), 401);
-    assert.equal(await status('/api/people', 'wrong'), 401);
-    assert.equal(await status('/api/people', 'sesame'), 200);
+    assert.equal((await send(`${base}/api/ai/key`, 'PUT', { provider: 'constructor', apiKey: 'secret-key-1234' })).status, 400);
+    assert.equal((await send(`${base}/api/ai/key`, 'PUT', { provider: 'gemini', apiKey: ' secret-key-1234 ' })).status, 200);
+    await send(`${base}/api/ai`, 'PUT', { source: 'key', model: 'gemini-pro' });
+    assert.equal((await send(`${base}/api/ai/test`, 'POST')).status, 200);
+    assert.deepEqual(calls, [{ apiKey: 'secret-key-1234', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-pro' }]);
+
+    const info = (await send(`${base}/api/ai`, 'GET')).body;
+    assert.deepEqual(info.key, { provider: 'gemini', ending: '1234' });
+    const backup = (await send(`${base}/api/backup`, 'GET')).body;
+    assert.ok(!JSON.stringify([info, backup]).includes('secret-key'));
+
+    await send(`${base}/api/ai/key`, 'DELETE');
+    assert.equal((await send(`${base}/api/ai/test`, 'POST')).status, 502);
   } finally {
     server.close();
   }
