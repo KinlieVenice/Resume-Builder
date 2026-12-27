@@ -42,7 +42,13 @@ Return ONLY a single JSON object, no prose before or after, no markdown fences u
     { "school": "string", "location": "string, if given", "degree": "string", "dates": "string", "bullets": ["honors/thesis/awards, if any"] }
   ],
   "certifications": ["only include this field if the resume has a certifications section"],
-  "leadership": ["only include this field if the resume has hackathon/leadership/award content"]
+  "leadership": ["only include this field if the resume has hackathon/leadership content"],
+  "licenses": ["professional licenses and registrations, with numbers and expiry dates if given"],
+  "awards": ["awards and honors not already listed under education"],
+  "languages": ["spoken languages, with level if given"],
+  "volunteering": ["one entry per volunteer role: organization, role, dates, what they did"],
+  "publications": ["publications, talks, exhibitions, or performances"],
+  "additional": ["anything else true in the resume that fits no field above, such as memberships, training, or availability"]
 }
 ```
 
