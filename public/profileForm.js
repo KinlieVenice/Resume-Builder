@@ -58,7 +58,10 @@ function renderProfileForm() {
     return false;
   }
   form.innerHTML = '';
-  const sync = () => { el('cv-json').value = JSON.stringify(cv, null, 2); };
+  const sync = () => {
+    el('cv-json').value = JSON.stringify(cv, null, 2);
+    profileChanged();
+  };
 
   const addField = (parent, { label, value, rows, placeholder, hint }, onInput) => {
     const wrap = document.createElement('label');
