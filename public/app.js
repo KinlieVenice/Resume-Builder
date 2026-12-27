@@ -3,6 +3,7 @@
 marked.setOptions({ breaks: true });
 
 const state = {
+  account: null,
   people: [],
   selectedPersonId: null,
   skills: [],
@@ -15,6 +16,14 @@ const state = {
 };
 
 const el = (id) => document.getElementById(id);
+
+// When the session has ended, any request sends the person back to the login page.
+const browserFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const res = await browserFetch(...args);
+  if (res.status === 401) window.location.href = '/login';
+  return res;
+};
 
 let pendingOperations = 0;
 
@@ -222,11 +231,12 @@ el('delete-cv-btn').addEventListener('click', withLoading('Deleting your profile
 }));
 
 // Which skill each person last used, so a new job description reuses it.
-const SKILL_CHOICES_KEY = 'tailor.skillByPerson';
+// Kept apart per account, since people can share a browser.
+const skillChoicesKey = () => `tailor.skillByPerson.${state.account.id}`;
 
 function readSkillChoices() {
   try {
-    return JSON.parse(localStorage.getItem(SKILL_CHOICES_KEY)) || {};
+    return JSON.parse(localStorage.getItem(skillChoicesKey())) || {};
   } catch {
     return {};
   }
@@ -235,7 +245,7 @@ function readSkillChoices() {
 function rememberSkillChoice(personId, skillId) {
   if (!personId) return;
   try {
-    localStorage.setItem(SKILL_CHOICES_KEY, JSON.stringify({ ...readSkillChoices(), [personId]: skillId }));
+    localStorage.setItem(skillChoicesKey(), JSON.stringify({ ...readSkillChoices(), [personId]: skillId }));
   } catch {
     // Storage can be blocked; the choice still applies to the current selection.
   }
@@ -924,6 +934,15 @@ el('save-details-btn').addEventListener('click', withLoading('Saving the details
 
 el('jobs-person-select').addEventListener('change', loadJobsForSelectedPerson);
 
-loadPeople();
-loadSkills();
+el('logout-btn').addEventListener('click', withLoading('Logging out…', async () => {
+  await fetchJson('/api/account/logout', { method: 'POST' });
+  window.location.href = '/login';
+}));
+
 showSkill({});
+fetchJson('/api/account').then((account) => {
+  state.account = account;
+  el('account-name').textContent = account.username;
+  loadPeople();
+  loadSkills();
+}).catch((err) => { el('operation-error').textContent = err.message; });
