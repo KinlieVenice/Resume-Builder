@@ -18,7 +18,8 @@
     "express": "^4.19.2",
     "marked": "^12.0.2",
     "multer": "^2.4.0",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "sweetalert2": "11.26.40"
   },
   "devDependencies": {
     "jszip": "^3.10.2"

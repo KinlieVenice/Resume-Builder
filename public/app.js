@@ -12,6 +12,12 @@ const state = {
   skillBeforeAi: null,
   // The person and job that the resume and letter on screen were written for.
   application: null,
+  // What a "reopen" button can bring back after starting a new application.
+  previousStudio: null,
+  defaults: { personId: null, skillId: null },
+  // The profile JSON the server holds, used to spot unsaved edits.
+  savedProfile: '',
+  jobs: [],
   openJob: null,
 };
 
@@ -21,7 +27,7 @@ const el = (id) => document.getElementById(id);
 const browserFetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
   const res = await browserFetch(...args);
-  if (res.status === 401) window.location.href = '/login';
+  if (res.status === 401) window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
   return res;
 };
 
@@ -68,22 +74,82 @@ async function showAlert(options) {
   }
 }
 
-
-function showTab(tab) {
-  for (const name of ['people', 'skills', 'tailor', 'jobs', 'settings']) {
-    el(`tab-${name}`).classList.toggle('active', tab === name);
-    el(`tab-${name}`).setAttribute('aria-pressed', String(tab === name));
-    el(`${name}-panel`).classList.toggle('hidden', tab !== name);
-  }
+async function confirmDiscard(text) {
+  const answer = await showAlert({ icon: 'warning', titleText: 'Discard unsaved changes?', text, showCancelButton: true, confirmButtonText: 'Discard changes', cancelButtonText: 'Keep editing', focusCancel: true });
+  return answer.isConfirmed;
 }
 
-el('tab-people').addEventListener('click', () => showTab('people'));
-el('tab-skills').addEventListener('click', () => showTab('skills'));
-el('tab-tailor').addEventListener('click', () => showTab('tailor'));
-el('tab-jobs').addEventListener('click', () => {
-  showTab('jobs');
-  loadJobsForSelectedPerson();
-});
+let toastTimer;
+
+// A short message that doesn't interrupt, with an optional button such as Undo.
+function showToast(message, { action, onAction } = {}) {
+  const toast = el('toast');
+  toast.innerHTML = '';
+  toast.append(message);
+  if (action) {
+    const button = document.createElement('button');
+    button.textContent = action;
+    button.addEventListener('click', () => { hideToast(); onAction(); });
+    toast.append(button);
+  }
+  toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, action ? 10_000 : 4_000);
+}
+
+function hideToast() {
+  el('toast').classList.add('hidden');
+}
+
+// Every tab has its own address, so Back, refresh, bookmarks and new tabs work.
+const PAGES = {
+  people: { path: '/people', title: 'People' },
+  skills: { path: '/skills', title: 'Resume skills' },
+  tailor: { path: '/studio', title: 'Resume studio' },
+  jobs: { path: '/jobs', title: 'Job tracker' },
+  settings: { path: '/settings', title: 'Settings' },
+};
+// What a tab needs to load each time it opens.
+const tabLoaders = {};
+
+const tabInAddress = () => Object.keys(PAGES).find((tab) => PAGES[tab].path === window.location.pathname) || 'people';
+
+function showTab(tab) {
+  for (const name of Object.keys(PAGES)) {
+    el(`tab-${name}`).classList.toggle('active', tab === name);
+    if (tab === name) el(`tab-${name}`).setAttribute('aria-current', 'page');
+    else el(`tab-${name}`).removeAttribute('aria-current');
+    el(`${name}-panel`).classList.toggle('hidden', tab !== name);
+  }
+  document.title = `${PAGES[tab].title} · Tailor`;
+}
+
+async function openAddress() {
+  const tab = tabInAddress();
+  showTab(tab);
+  if (tabLoaders[tab]) await tabLoaders[tab]();
+}
+
+async function navigate(address) {
+  if (address !== window.location.pathname + window.location.search) {
+    const fromJobsList = window.location.pathname + window.location.search === PAGES.jobs.path;
+    window.history.pushState({ fromJobsList }, '', address);
+    window.scrollTo(0, 0);
+  }
+  await openAddress();
+}
+
+// Leaves Ctrl-click and middle-click to the browser, so they open a new browser tab.
+function navigateOnClick(link) {
+  link.addEventListener('click', (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(link.getAttribute('href'));
+  });
+}
+
+window.addEventListener('popstate', openAddress);
+for (const link of document.querySelectorAll('.brand, .tab-btn')) navigateOnClick(link);
 
 async function loadPeople() {
   return withLoading('Loading profiles…', async () => {
@@ -122,41 +188,91 @@ function renderPersonSelect() {
       opt.textContent = person.name;
       select.appendChild(opt);
     }
-    if (previous && state.people.some((p) => p.id === previous)) {
-      select.value = previous;
-    }
+    const usual = previous || (selectId === 'jobs-person-select' && readLocal('jobsPerson')) || state.defaults.personId;
+    if (state.people.some((person) => person.id === usual)) select.value = usual;
   }
   renderSkillSelect();
 }
 
-async function selectPerson(id) {
-  return withLoading('Loading your profile…', async () => {
-  state.selectedPersonId = id;
-  renderPeopleList();
-  const res = await fetch(`/api/cv/${id}`);
-  const cv = await res.json();
-  el('cv-editor-title').textContent = cv.name;
-  setProfileJson(JSON.stringify(cv, null, 2));
+// Shows a profile in the editor. `saved` is what the server holds, used to spot unsaved edits.
+function showProfile({ personId = null, title = 'New person', json = '', saved = json } = {}) {
+  state.selectedPersonId = personId;
+  state.savedProfile = saved;
+  el('cv-editor-title').textContent = title;
   el('cv-error').textContent = '';
+  setProfileJson(json);
+  renderPeopleList();
+  profileChanged();
+}
+
+const profileHasUnsavedEdits = () => el('cv-json').value !== state.savedProfile;
+
+function profileChanged() {
+  keepDraft('profile', profileHasUnsavedEdits() ? {
+    personId: state.selectedPersonId,
+    title: el('cv-editor-title').textContent,
+    json: el('cv-json').value,
+    saved: state.savedProfile,
+  } : null);
+}
+
+async function confirmLeaveProfile() {
+  return !profileHasUnsavedEdits() || confirmDiscard('Your edits to this profile will be lost.');
+}
+
+async function selectPerson(id) {
+  if (id === state.selectedPersonId || !(await confirmLeaveProfile())) return;
+  await withLoading('Loading your profile…', async () => {
+    const cv = await fetchJson(`/api/cv/${id}`);
+    showProfile({ personId: id, title: cv.name, json: JSON.stringify(cv, null, 2) });
   })();
 }
 
-el('new-person-btn').addEventListener('click', () => {
-  state.selectedPersonId = null;
-  renderPeopleList();
-  el('cv-editor-title').textContent = 'New person';
-  setProfileJson(JSON.stringify(
+el('cv-json').addEventListener('input', profileChanged);
+
+el('new-person-btn').addEventListener('click', async () => {
+  if (!(await confirmLeaveProfile())) return;
+  showProfile({ json: JSON.stringify(
     { name: '', contact: '', summary: '', skills: [], experience: [], projects: [], education: [] },
     null,
     2,
-  ));
-  el('cv-error').textContent = '';
+  ) });
 });
 
-el('upload-pdf-input').addEventListener('change', withLoading('Extracting your resume…', async () => {
+el('upload-pdf-input').addEventListener('change', () => {
   const file = el('upload-pdf-input').files[0];
-  if (!file) return;
+  if (file) importPdf(file);
+});
 
+// A PDF can be dropped anywhere in the window. Other files are stopped too, since
+// browsers would otherwise leave the app to open them.
+let dropTimer;
+window.addEventListener('dragover', (event) => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  if (el('loading-dialog').open) return;
+  document.body.classList.add('is-dropping');
+  clearTimeout(dropTimer);
+  dropTimer = setTimeout(() => document.body.classList.remove('is-dropping'), 200);
+});
+window.addEventListener('drop', async (event) => {
+  const [file] = event.dataTransfer.files;
+  if (!file) return;
+  event.preventDefault();
+  if (el('loading-dialog').open) return;
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
+    showToast('Drop a PDF resume to import it.');
+    return;
+  }
+  await navigate('/people');
+  await importPdf(file);
+});
+
+const importPdf = withLoading('Extracting your resume…', async (file) => {
+  if (!(await confirmLeaveProfile())) {
+    el('upload-pdf-input').value = '';
+    return;
+  }
   el('upload-error').textContent = '';
   const form = new FormData();
   form.append('pdf', file);
@@ -171,11 +287,7 @@ el('upload-pdf-input').addEventListener('change', withLoading('Extracting your r
     if (!res.ok) {
       throw new Error(body.error || 'PDF extraction failed');
     }
-    state.selectedPersonId = null;
-    renderPeopleList();
-    el('cv-editor-title').textContent = `${body.name} (from PDF — review before saving)`;
-    setProfileJson(JSON.stringify(body, null, 2));
-    el('cv-error').textContent = '';
+    showProfile({ title: `${body.name} (from PDF — review before saving)`, json: JSON.stringify(body, null, 2), saved: '' });
   } catch (err) {
     el('upload-error').textContent = err.message;
   } finally {
@@ -184,7 +296,7 @@ el('upload-pdf-input').addEventListener('change', withLoading('Extracting your r
     el('upload-label').classList.remove('disabled');
     el('upload-pdf-input').disabled = false;
   }
-}));
+});
 
 el('save-cv-btn').addEventListener('click', withLoading('Saving your profile…', async () => {
   let cv;
@@ -200,55 +312,53 @@ el('save-cv-btn').addEventListener('click', withLoading('Saving your profile…'
   }
 
   el('cv-error').textContent = '';
-  const res = await fetch(state.selectedPersonId ? `/api/cv/${state.selectedPersonId}` : '/api/people', {
-    method: state.selectedPersonId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cv),
-  });
-  if (!res.ok) {
-    const body = await res.json();
-    throw new Error(body.error || 'Saving the profile failed');
-  }
-  state.selectedPersonId = null;
-  setProfileJson('');
-  el('cv-editor-title').textContent = 'New person';
-  renderPeopleList();
+  const id = state.selectedPersonId;
+  const saved = await fetchJson(id ? `/api/cv/${id}` : '/api/people', { method: id ? 'PUT' : 'POST', body: cv });
+  // Stays on the saved profile, so saving halfway through an edit doesn't lose your place.
+  state.selectedPersonId = id || saved.id;
+  state.savedProfile = el('cv-json').value;
+  el('cv-editor-title').textContent = cv.name;
+  profileChanged();
   await loadPeople();
-  await showAlert({ icon: 'success', titleText: 'Successfully saved' });
+  showToast('Profile saved');
 }));
 
 el('delete-cv-btn').addEventListener('click', withLoading('Deleting your profile…', async () => {
   if (state.selectedPersonId) {
     const answer = await showAlert({ icon: 'warning', titleText: 'Delete this person?', text: `${el('cv-editor-title').textContent}’s profile and all their saved jobs will be permanently deleted.`, showCancelButton: true, confirmButtonText: 'Delete person', focusCancel: true });
     if (!answer.isConfirmed) return;
-    await fetch(`/api/cv/${state.selectedPersonId}`, { method: 'DELETE' });
-    state.selectedPersonId = null;
+    await fetchJson(`/api/cv/${state.selectedPersonId}`, { method: 'DELETE' });
+    if (state.application?.personId === state.selectedPersonId) clearStudio();
+    showProfile();
     await loadPeople();
+    studioChanged();
+  } else if (await confirmLeaveProfile()) {
+    showProfile();
   }
-  setProfileJson('');
-  el('cv-editor-title').textContent = 'New person';
-  el('cv-error').textContent = '';
 }));
 
-// Which skill each person last used, so a new job description reuses it.
-// Kept apart per account, since people can share a browser.
-const skillChoicesKey = () => `tailor.skillByPerson.${state.account.id}`;
-
-function readSkillChoices() {
+// Small choices this browser remembers, kept apart per account since people can share one.
+function readLocal(name) {
   try {
-    return JSON.parse(localStorage.getItem(skillChoicesKey())) || {};
+    return JSON.parse(localStorage.getItem(`tailor.${name}.${state.account.id}`));
   } catch {
-    return {};
+    return null;
   }
 }
 
-function rememberSkillChoice(personId, skillId) {
-  if (!personId) return;
+function writeLocal(name, value) {
   try {
-    localStorage.setItem(skillChoicesKey(), JSON.stringify({ ...readSkillChoices(), [personId]: skillId }));
+    localStorage.setItem(`tailor.${name}.${state.account.id}`, JSON.stringify(value));
   } catch {
-    // Storage can be blocked; the choice still applies to the current selection.
+    // Storage can be blocked; the choice still applies until the page is closed.
   }
+}
+
+// Which skill each person last used, so a new job description reuses it.
+const readSkillChoices = () => readLocal('skillByPerson') || {};
+
+function rememberSkillChoice(personId, skillId) {
+  if (personId) writeLocal('skillByPerson', { ...readSkillChoices(), [personId]: skillId });
 }
 
 function renderSkillSelect() {
@@ -260,23 +370,31 @@ function renderSkillSelect() {
     opt.textContent = skill.name;
     select.appendChild(opt);
   }
-  const remembered = readSkillChoices()[el('person-select').value];
-  if (state.skills.some((skill) => String(skill.id) === remembered)) {
-    select.value = remembered;
-  }
+  chooseSkill(readSkillChoices()[el('person-select').value], state.defaults.skillId);
 }
 
-el('person-select').addEventListener('change', renderSkillSelect);
+// Picks the first of these skills that still exists.
+function chooseSkill(...ids) {
+  const id = ids.find((candidate) => state.skills.some((skill) => String(skill.id) === candidate));
+  if (id) el('skill-select').value = id;
+}
+
+el('person-select').addEventListener('change', () => {
+  renderSkillSelect();
+  studioChanged();
+});
 el('skill-select').addEventListener('change', () => {
   rememberSkillChoice(el('person-select').value, el('skill-select').value);
+  studioChanged();
 });
-el('manage-skills-btn').addEventListener('click', () => showTab('skills'));
+el('manage-skills-btn').addEventListener('click', () => navigate('/skills'));
 
 async function fetchJson(url, options = {}) {
   const res = await fetch(url, {
     method: options.method || 'GET',
     headers: { 'Content-Type': 'application/json' },
     body: options.body ? JSON.stringify(options.body) : undefined,
+    keepalive: options.keepalive,
   });
   const body = res.status === 204 ? null : await res.json();
   if (!res.ok) throw new Error(body.error || 'Something went wrong. Please try again.');
@@ -328,6 +446,18 @@ function showSkill({ id = null, name = '', content = '', builtIn = false }, save
   for (const errorId of ['skill-error', 'skill-ai-error', 'skill-ai-status']) el(errorId).textContent = '';
   renderSkillAi();
   renderSkillsList();
+  skillChanged();
+}
+
+function skillChanged() {
+  const request = el('skill-request').value;
+  keepDraft('skill', skillHasUnsavedEdits() || request.trim() ? {
+    id: state.selectedSkillId,
+    name: el('skill-name').value,
+    content: el('skill-content').value,
+    request,
+    saved: state.savedSkill,
+  } : null);
 }
 
 function renderSkillAi() {
@@ -345,9 +475,7 @@ function skillHasUnsavedEdits() {
 }
 
 async function confirmLeaveSkill() {
-  if (!skillHasUnsavedEdits()) return true;
-  const answer = await showAlert({ icon: 'warning', titleText: 'Discard unsaved changes?', text: 'Your edits to this resume skill will be lost.', showCancelButton: true, confirmButtonText: 'Discard changes', cancelButtonText: 'Keep editing', focusCancel: true });
-  return answer.isConfirmed;
+  return !skillHasUnsavedEdits() || confirmDiscard('Your edits to this resume skill will be lost.');
 }
 
 async function openSkill(id) {
@@ -368,6 +496,7 @@ el('copy-skill-btn').addEventListener('click', () => {
 });
 
 el('skill-content').addEventListener('input', renderSkillAi);
+for (const id of ['skill-name', 'skill-content', 'skill-request']) el(id).addEventListener('input', skillChanged);
 
 el('generate-skill-btn').addEventListener('click', withLoading('Writing your resume skill…', async () => {
   const request = el('skill-request').value.trim();
@@ -387,6 +516,7 @@ el('generate-skill-btn').addEventListener('click', withLoading('Writing your res
     el('skill-request').value = '';
     el('skill-ai-status').textContent = 'Done. Review and edit it below, then save.';
     renderSkillAi();
+    skillChanged();
   } catch (err) {
     el('skill-ai-error').textContent = err.message;
   }
@@ -398,6 +528,7 @@ el('undo-skill-btn').addEventListener('click', () => {
   state.skillBeforeAi = null;
   el('skill-ai-status').textContent = '';
   renderSkillAi();
+  skillChanged();
 });
 
 el('save-skill-btn').addEventListener('click', withLoading('Saving your resume skill…', async () => {
@@ -412,7 +543,7 @@ el('save-skill-btn').addEventListener('click', withLoading('Saving your resume s
     const saved = await fetchJson(id === null ? '/api/skills' : `/api/skills/${id}`, { method: id === null ? 'POST' : 'PUT', body });
     showSkill(saved);
     await loadSkills();
-    await showAlert({ icon: 'success', titleText: 'Successfully saved' });
+    showToast('Resume skill saved');
   } catch (err) {
     el('skill-error').textContent = err.message;
   }
@@ -433,10 +564,11 @@ el('use-skill-btn').addEventListener('click', () => {
   }
   el('skill-select').value = String(state.selectedSkillId);
   rememberSkillChoice(el('person-select').value, String(state.selectedSkillId));
-  showTab('tailor');
+  studioChanged();
+  navigate('/studio');
 });
 
-el('tailor-btn').addEventListener('click', withLoading('Tailoring your resume…', async () => {
+const writeResume = withLoading('Tailoring your resume…', async () => {
   const personId = el('person-select').value;
   const jobDescription = el('job-description').value.trim();
   el('tailor-error').textContent = '';
@@ -459,18 +591,49 @@ el('tailor-btn').addEventListener('click', withLoading('Tailoring your resume…
     if (!res.ok) {
       throw new Error(body.error || 'Tailoring failed');
     }
-    el('resume-markdown').value = body.resume;
-    el('match-percent').textContent = `${body.matchPercent}% (${body.matched}/${body.matched + body.unmatched} matched)`;
-    el('match-report').innerHTML = renderMarkdown(body.matchReport);
-    el('tailor-results').classList.remove('hidden');
+    const { matchPercent, matched, unmatched, matchReport } = body;
+    replaceDocument('resume', body.resume, { matchPercent, matched, unmatched, matchReport });
     await checkDocument('resume');
+    scrollToDocument('resume');
   } catch (err) {
     el('tailor-error').textContent = err.message;
   } finally {
     el('tailor-btn').disabled = false;
     el('tailor-btn').textContent = 'Tailor my resume ↗';
   }
-}));
+});
+el('tailor-btn').addEventListener('click', writeResume);
+
+function showStudioDocument(kind, text, match) {
+  setDocument(DOCUMENTS[kind].text, text);
+  el(DOCUMENTS[kind].results).classList.toggle('hidden', !text);
+  if (kind === 'letter') {
+    updateLetterCount();
+  } else {
+    state.application.match = match;
+    el('match-percent').textContent = match ? `${match.matchPercent}% (${match.matched}/${match.matched + match.unmatched} matched)` : '';
+    el('match-report').innerHTML = match ? renderMarkdown(match.matchReport) : '';
+  }
+  studioChanged();
+}
+
+const scrollToDocument = (kind) => el(DOCUMENTS[kind].results).scrollIntoView({ block: 'start' });
+
+// Writing a document again replaces any edits, so offer the old one back.
+function replaceDocument(kind, text, match) {
+  const { application } = state;
+  const before = { text: el(DOCUMENTS[kind].text).value, match: application.match };
+  showStudioDocument(kind, text, match);
+  if (!before.text || before.text === text) return;
+  showToast(`Your earlier ${kind === 'resume' ? 'resume' : 'cover letter'} was replaced.`, {
+    action: 'Undo',
+    onAction: async () => {
+      if (state.application !== application) return;
+      showStudioDocument(kind, before.text, before.match);
+      await checkDocument(kind);
+    },
+  });
+}
 
 // Escapes HTML first: the text comes from an AI and from pasted job posts.
 function renderMarkdown(markdown) {
@@ -484,8 +647,8 @@ function localDate() {
 
 function clearStudio() {
   state.application = null;
-  el('resume-markdown').value = '';
-  el('letter-text').value = '';
+  setDocument('resume-markdown', '');
+  setDocument('letter-text', '');
   for (const id of ['tailor-results', 'letter-results', 'resume-check', 'letter-check']) el(id).classList.add('hidden');
   el('save-job-status').textContent = '';
 }
@@ -497,6 +660,91 @@ function documentsOnScreen() {
   return documents;
 }
 
+// Everything in the studio, or null when there is nothing worth keeping.
+function studioDraft() {
+  const draft = {
+    personId: el('person-select').value,
+    skillId: el('skill-select').value,
+    jobDescription: el('job-description').value,
+    link: el('job-link').value,
+    notes: el('letter-notes').value,
+    application: state.application,
+    ...documentsOnScreen(),
+  };
+  const { jobDescription, link, notes, application } = draft;
+  return application || [jobDescription, link, notes].some((text) => text.trim()) ? draft : null;
+}
+
+function studioChanged() {
+  keepDraft('studio', studioDraft());
+}
+
+async function showStudio(draft) {
+  clearStudio();
+  const { personId, skillId, jobDescription = '', link = '', notes = '', application, resume, coverLetter } = draft || {};
+  const personExists = (id) => state.people.some((person) => person.id === id);
+  const startWith = [personId, state.defaults.personId].find(personExists);
+  if (startWith) el('person-select').value = startWith;
+  renderSkillSelect();
+  chooseSkill(skillId, state.defaults.skillId);
+  el('job-description').value = jobDescription;
+  el('job-link').value = link;
+  el('letter-notes').value = notes;
+  for (const id of ['tailor-error', 'letter-error', 'save-job-error', 'export-error']) el(id).textContent = '';
+  if (application && personExists(application.personId)) {
+    state.application = application;
+    if (resume) showStudioDocument('resume', resume, application.match);
+    if (coverLetter) showStudioDocument('letter', coverLetter);
+  }
+  studioChanged();
+  if (resume && state.application) await checkDocument('resume');
+  if (coverLetter && state.application) await checkDocument('letter');
+}
+
+function setPreviousStudio(draft) {
+  state.previousStudio = draft;
+  const label = draft && ([draft.application?.jobTitle, draft.application?.company].filter(Boolean).join(' at ') || draft.jobDescription.trim().slice(0, 40));
+  el('previous-application-btn').classList.toggle('hidden', !draft);
+  el('previous-application-btn').textContent = `Reopen last: ${label || 'draft'}`;
+}
+
+// Keeps the current application within reach before another one takes its place.
+function setAsideStudio(draft = studioDraft()) {
+  if (!draft) return;
+  // The documents belong to the job they were written for, not to what was typed since.
+  const { personId, jobDescription } = draft.application || draft;
+  setPreviousStudio({ ...draft, personId, jobDescription });
+  keepDraft('studioPrevious', state.previousStudio);
+}
+
+el('new-application-btn').addEventListener('click', async () => {
+  setAsideStudio();
+  await showStudio(null);
+  el('job-description').focus();
+});
+
+el('previous-application-btn').addEventListener('click', withLoading('Opening your last application…', async () => {
+  const previous = state.previousStudio;
+  setPreviousStudio(null);
+  keepDraft('studioPrevious', null);
+  setAsideStudio();
+  await showStudio(previous);
+}));
+
+for (const id of ['job-description', 'job-link', 'letter-notes', 'resume-markdown', 'letter-text']) {
+  el(id).addEventListener('input', studioChanged);
+}
+
+// Called by the browser extension with text selected on another page.
+async function receiveClip({ jobDescription, link, create }) {
+  await ready;
+  setAsideStudio();
+  await showStudio({ jobDescription, link });
+  if (create.includes('resume')) await writeResume();
+  if (create.includes('letter') && !el('tailor-error').textContent) await writeLetter();
+  if (create.includes('resume') && state.application?.match) scrollToDocument('resume');
+}
+
 // Ties the documents on screen to one person and job, so they can't be mixed up.
 async function beginApplication() {
   const personId = el('person-select').value;
@@ -506,9 +754,10 @@ async function beginApplication() {
   const documents = documentsOnScreen();
   const unsaved = Object.keys(documents).some((key) => documents[key] !== current?.saved?.[key]);
   if (current && unsaved) {
-    const answer = await showAlert({ icon: 'question', titleText: 'Start a new application?', text: `The documents on screen are for ${current.personName} and a different person or job post. They will be cleared unless you save that job first.`, showCancelButton: true, confirmButtonText: 'Clear and start new', cancelButtonText: 'Go back', focusCancel: true });
+    const answer = await showAlert({ icon: 'question', titleText: 'Start a new application?', text: `The documents on screen are for ${current.personName} and a different person or job post. You can bring them back with “Reopen last”, or save that job first.`, showCancelButton: true, confirmButtonText: 'Clear and start new', cancelButtonText: 'Go back', focusCancel: true });
     if (!answer.isConfirmed) return false;
   }
+  if (current) setAsideStudio();
   clearStudio();
   state.application = { personId, personName: el('person-select').selectedOptions[0].textContent, jobDescription };
   return true;
@@ -520,16 +769,6 @@ function documentName(kind, { personName, company, jobTitle }) {
     .map((part) => part.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40))
     .filter(Boolean)
     .join('-');
-}
-
-function printDocument(markdown, fileName, isLetter = false) {
-  el('print-view').innerHTML = renderMarkdown(markdown);
-  el('print-view').classList.toggle('letter', isLetter);
-  // Browsers suggest the page title as the PDF's file name.
-  const title = document.title;
-  document.title = fileName;
-  window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
-  window.print();
 }
 
 async function downloadWord(body, fileName) {
@@ -548,8 +787,8 @@ async function downloadWord(body, fileName) {
 }
 
 const DOCUMENTS = {
-  resume: { text: 'resume-markdown', box: 'resume-check' },
-  letter: { text: 'letter-text', box: 'letter-check' },
+  resume: { text: 'resume-markdown', results: 'tailor-results', box: 'resume-check' },
+  letter: { text: 'letter-text', results: 'letter-results', box: 'letter-check' },
 };
 
 // Lists details that aren't in the profile, so invented ones get noticed before sending.
@@ -597,7 +836,7 @@ function updateLetterCount() {
 
 el('letter-text').addEventListener('input', updateLetterCount);
 
-el('letter-btn').addEventListener('click', withLoading('Writing your cover letter…', async () => {
+const writeLetter = withLoading('Writing your cover letter…', async () => {
   el('letter-error').textContent = '';
   if (!el('person-select').value || !el('job-description').value.trim()) {
     el('letter-error').textContent = 'Pick a person and paste a job description first.';
@@ -616,17 +855,14 @@ el('letter-btn').addEventListener('click', withLoading('Writing your cover lette
         date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
       },
     });
-    el('letter-text').value = coverLetter;
-    el('letter-results').classList.remove('hidden');
-    updateLetterCount();
+    replaceDocument('letter', coverLetter);
     await checkDocument('letter');
+    scrollToDocument('letter');
   } catch (err) {
     el('letter-error').textContent = err.message;
   }
-}));
-
-el('print-btn').addEventListener('click', () => printDocument(el('resume-markdown').value, documentName('Resume', state.application)));
-el('letter-print-btn').addEventListener('click', () => printDocument(el('letter-text').value, documentName('Cover-Letter', state.application), true));
+});
+el('letter-btn').addEventListener('click', writeLetter);
 
 el('export-docx-btn').addEventListener('click', withLoading('Preparing your Word document…', async () => {
   el('export-error').textContent = '';
@@ -658,7 +894,10 @@ el('save-job-btn').addEventListener('click', withLoading('Saving your opportunit
   }
 
   const documents = documentsOnScreen();
-  const markSaved = () => { if (state.application) state.application.saved = documents; };
+  const markSaved = () => {
+    if (state.application) state.application.saved = documents;
+    studioChanged();
+  };
   try {
     const job = await fetchJson('/api/jobs', {
       method: 'POST',
@@ -688,261 +927,9 @@ el('save-job-btn').addEventListener('click', withLoading('Saving your opportunit
   }
 }));
 
-const STATUS_OPTIONS = ['Submitted', 'Called', 'Interviewed', 'Job Offer', 'Rejected'];
-
-async function loadJobsForSelectedPerson() {
-  return withLoading('Loading opportunities…', async () => {
-  const personId = el('jobs-person-select').value;
-  if (!personId) {
-    renderJobsTable([]);
-    return;
-  }
-  const res = await fetch(`/api/jobs?personId=${encodeURIComponent(personId)}`);
-  const jobs = await res.json();
-  renderJobsTable(jobs);
-  })();
-}
-
-function nextStep(job) {
-  const today = localDate();
-  if (job.interviewDate && job.interviewDate >= today) return { text: `Interview ${job.interviewDate}` };
-  if (job.status !== 'Submitted' || !job.followUpDate) return { text: '' };
-  return job.followUpDate <= today ? { text: 'Follow up now', due: true } : { text: `Follow up ${job.followUpDate}` };
-}
-
-function renderFollowUps(jobs) {
-  const due = jobs.filter((job) => nextStep(job).due).length;
-  el('follow-up-summary').classList.toggle('hidden', !due);
-  el('follow-up-summary').textContent = `${due} application${due === 1 ? ' has' : 's have'} had no reply and ${due === 1 ? 'is' : 'are'} ready for a follow-up.`;
-}
-
-function renderJobsTable(jobs) {
-  state.jobs = jobs;
-  closeJobDetails();
-  renderFollowUps(jobs);
-  const tbody = el('jobs-table-body');
-  tbody.innerHTML = '';
-  if (!jobs.length) {
-    const cell = tbody.insertRow().insertCell();
-    cell.colSpan = 9;
-    cell.textContent = 'Your next opportunity belongs here. Tailor a resume and save the job to start tracking.';
-    cell.style.padding = '48px 24px';
-  }
-  for (const job of jobs) {
-    tbody.appendChild(buildJobRow(job));
-  }
-}
-
-function buildJobRow(job) {
-  const tr = document.createElement('tr');
-  renderJobRowView(tr, job);
-  return tr;
-}
-
-function viewCell(value) {
-  const td = document.createElement('td');
-  td.textContent = value || '';
-  td.title = value || '';
-  return td;
-}
-
-function renderJobRowView(tr, job) {
-  tr.innerHTML = '';
-
-  tr.appendChild(viewCell(job.dateApplied));
-  tr.appendChild(viewCell(job.jobTitle));
-  tr.appendChild(viewCell(job.briefDesc));
-  tr.appendChild(viewCell(job.company));
-  tr.appendChild(viewCell(job.salary));
-  tr.appendChild(viewCell(job.status));
-  const step = nextStep(job);
-  const stepTd = viewCell(step.text);
-  stepTd.classList.toggle('due', Boolean(step.due));
-  tr.appendChild(stepTd);
-
-  const linkTd = document.createElement('td');
-  if (/^https?:\/\//i.test(job.link || '')) {
-    const a = document.createElement('a');
-    a.href = job.link;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.textContent = job.link;
-    a.title = job.link;
-    linkTd.appendChild(a);
-  } else {
-    linkTd.textContent = job.link || '';
-  }
-  tr.appendChild(linkTd);
-
-  const actionsTd = document.createElement('td');
-  const openBtn = document.createElement('button');
-  openBtn.textContent = 'Open';
-  openBtn.addEventListener('click', () => openJobDetails(tr, job));
-  actionsTd.appendChild(openBtn);
-
-  const editBtn = document.createElement('button');
-  editBtn.textContent = 'Edit';
-  editBtn.addEventListener('click', () => renderJobRowEdit(tr, job));
-  actionsTd.appendChild(editBtn);
-
-  const deleteBtn = document.createElement('button');
-  deleteBtn.textContent = '×';
-  deleteBtn.setAttribute('aria-label', 'Delete job');
-  deleteBtn.className = 'danger';
-  deleteBtn.addEventListener('click', withLoading('Deleting the opportunity…', async () => {
-    if (!(await showAlert({ icon: 'warning', titleText: 'Delete this job?', text: `${job.jobTitle || 'This job'} will be permanently deleted.`, showCancelButton: true, confirmButtonText: 'Delete job', focusCancel: true })).isConfirmed) {
-      return;
-    }
-    await fetchJson(`/api/jobs/${job.id}`, { method: 'DELETE' });
-    renderJobsTable(state.jobs.filter((other) => other.id !== job.id));
-  }));
-  actionsTd.appendChild(deleteBtn);
-  tr.appendChild(actionsTd);
-}
-
-function renderJobRowEdit(tr, job) {
-  tr.innerHTML = '';
-  closeJobDetails();
-  const draft = {};
-  for (const field of ['dateApplied', 'jobTitle', 'briefDesc', 'company', 'salary', 'status', 'link']) draft[field] = job[field];
-
-  const textCell = (field) => {
-    const td = document.createElement('td');
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.setAttribute('aria-label', field);
-    input.value = draft[field] || '';
-    input.addEventListener('input', () => { draft[field] = input.value; });
-    td.appendChild(input);
-    return td;
-  };
-
-  tr.appendChild(textCell('dateApplied'));
-  tr.appendChild(textCell('jobTitle'));
-  tr.appendChild(textCell('briefDesc'));
-  tr.appendChild(textCell('company'));
-  tr.appendChild(textCell('salary'));
-
-  const statusTd = document.createElement('td');
-  const statusSelect = document.createElement('select');
-  statusSelect.setAttribute('aria-label', 'Application status');
-  for (const opt of STATUS_OPTIONS) {
-    const optionEl = document.createElement('option');
-    optionEl.value = opt;
-    optionEl.textContent = opt;
-    if (opt === draft.status) optionEl.selected = true;
-    statusSelect.appendChild(optionEl);
-  }
-  statusSelect.addEventListener('change', () => { draft.status = statusSelect.value; });
-  statusTd.appendChild(statusSelect);
-  tr.appendChild(statusTd);
-  tr.appendChild(viewCell(nextStep(job).text));
-
-  tr.appendChild(textCell('link'));
-
-  const actionsTd = document.createElement('td');
-  const saveBtn = document.createElement('button');
-  saveBtn.textContent = 'Save';
-  saveBtn.addEventListener('click', withLoading('Saving your changes…', async () => {
-    if (!(await showAlert({ icon: 'question', titleText: 'Save changes to this job?', showCancelButton: true, confirmButtonText: 'Save changes' })).isConfirmed) {
-      return;
-    }
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving…';
-    const res = await fetch(`/api/jobs/${job.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(draft),
-    });
-    const updated = await res.json();
-    Object.assign(job, updated);
-    renderJobRowView(tr, job);
-    renderFollowUps(state.jobs);
-  }));
-  actionsTd.appendChild(saveBtn);
-
-  const cancelBtn = document.createElement('button');
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.addEventListener('click', async () => {
-    if (!(await showAlert({ icon: 'warning', titleText: 'Discard these changes?', text: 'Your unsaved edits will be lost.', showCancelButton: true, confirmButtonText: 'Discard changes', cancelButtonText: 'Keep editing', focusCancel: true })).isConfirmed) {
-      return;
-    }
-    renderJobRowView(tr, job);
-  });
-  actionsTd.appendChild(cancelBtn);
-
-  tr.appendChild(actionsTd);
-}
-
-const JOB_DETAIL_FIELDS = {
-  interviewDate: 'job-interview-date',
-  followUpDate: 'job-follow-up-date',
-  notes: 'job-notes',
-  resume: 'job-resume',
-  coverLetter: 'job-letter',
-  jobDescription: 'job-post',
-};
-
-function closeJobDetails() {
-  state.openJob = null;
-  el('job-details').classList.add('hidden');
-}
-
-function openJobDetails(tr, job) {
-  state.openJob = { tr, job };
-  el('job-details-title').textContent = [job.jobTitle || 'Job', job.company].filter(Boolean).join(' at ');
-  for (const [field, id] of Object.entries(JOB_DETAIL_FIELDS)) el(id).value = job[field] || '';
-  el('job-details-error').textContent = '';
-  el('job-details').classList.remove('hidden');
-  el('job-details').scrollIntoView({ block: 'start' });
-  el('job-details-title').focus({ preventScroll: true });
-}
-
-function openJobName(kind) {
-  const { job } = state.openJob;
-  const person = state.people.find((other) => other.id === job.personId);
-  return documentName(kind, { ...job, personName: person ? person.name : '' });
-}
-
-function withJobDocument(id, action) {
-  return withLoading('Preparing your document…', async () => {
-    const text = el(id).value.trim();
-    el('job-details-error').textContent = text ? '' : 'There is nothing saved here to export.';
-    if (text) await action(text);
-  });
-}
-
-el('job-resume-docx-btn').addEventListener('click', withJobDocument('job-resume', (resume) => downloadWord({ resume }, openJobName('Resume'))));
-el('job-letter-docx-btn').addEventListener('click', withJobDocument('job-letter', (coverLetter) => downloadWord({ coverLetter }, openJobName('Cover-Letter'))));
-el('job-resume-print-btn').addEventListener('click', withJobDocument('job-resume', (text) => printDocument(text, openJobName('Resume'))));
-el('job-letter-print-btn').addEventListener('click', withJobDocument('job-letter', (text) => printDocument(text, openJobName('Cover-Letter'), true)));
-el('close-job-btn').addEventListener('click', closeJobDetails);
-
-el('save-details-btn').addEventListener('click', withLoading('Saving the details…', async () => {
-  const { tr, job } = state.openJob;
-  const body = {};
-  for (const [field, id] of Object.entries(JOB_DETAIL_FIELDS)) body[field] = el(id).value || null;
-  try {
-    Object.assign(job, await fetchJson(`/api/jobs/${job.id}`, { method: 'PUT', body }));
-    renderJobRowView(tr, job);
-    renderFollowUps(state.jobs);
-    await showAlert({ icon: 'success', titleText: 'Successfully saved' });
-  } catch (err) {
-    el('job-details-error').textContent = err.message;
-  }
-}));
-
-el('jobs-person-select').addEventListener('change', loadJobsForSelectedPerson);
-
 el('logout-btn').addEventListener('click', withLoading('Logging out…', async () => {
+  await Promise.all([saveOpenJob(), sendDrafts()]);
   await fetchJson('/api/account/logout', { method: 'POST' });
+  forgetDrafts();
   window.location.href = '/login';
 }));
-
-showSkill({});
-fetchJson('/api/account').then((account) => {
-  state.account = account;
-  el('account-name').textContent = account.username;
-  loadPeople();
-  loadSkills();
-}).catch((err) => { el('operation-error').textContent = err.message; });

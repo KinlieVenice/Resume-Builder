@@ -678,3 +678,59 @@ test('a person can use their own API key, which is never sent back', async () =>
     server.close();
   }
 });
+
+test('drafts and defaults are kept, and a restored backup clears the drafts', async () => {
+  const { app } = makeApp({});
+  const { server, base } = await listen(app);
+  try {
+    assert.equal((await send(`${base}/api/drafts`, 'GET')).body.studio, null);
+    assert.equal((await send(`${base}/api/drafts/studio`, 'PUT', { draft: { jobDescription: 'Nurse' } })).status, 204);
+    assert.equal((await send(`${base}/api/drafts/aiKey`, 'PUT', { draft: {} })).status, 400);
+    assert.deepEqual((await send(`${base}/api/drafts`, 'GET')).body.studio, { jobDescription: 'Nurse' });
+
+    assert.deepEqual((await send(`${base}/api/defaults`, 'GET')).body, { personId: null, skillId: null });
+    assert.equal((await send(`${base}/api/defaults`, 'PUT', { skillId: { odd: 1 } })).status, 400);
+    await send(`${base}/api/defaults`, 'PUT', { personId: 'ada', skillId: 'software' });
+    assert.deepEqual((await send(`${base}/api/defaults`, 'GET')).body, { personId: 'ada', skillId: 'software' });
+
+    await send(`${base}/api/restore`, 'POST', (await send(`${base}/api/backup`, 'GET')).body);
+    assert.equal((await send(`${base}/api/drafts`, 'GET')).body.studio, null);
+  } finally {
+    server.close();
+  }
+});
+
+test('a deleted job can be brought back with everything in it, and jobs are listed by title', async () => {
+  const { app } = makeApp({ jobExtractFn: async () => '{"jobTitle":"Ward Nurse","company":"Makati Med"}' });
+  const { server, base } = await listen(app);
+  try {
+    const { id: personId } = (await send(`${base}/api/people`, 'POST', { name: 'Ada' })).body;
+    const { alreadySaved, ...job } = (await send(`${base}/api/jobs`, 'POST', { personId, jobDescription: 'x', resume: '# Ada' })).body;
+    await send(`${base}/api/jobs/${job.id}`, 'DELETE');
+    const restored = await send(`${base}/api/jobs/restore`, 'POST', job);
+    assert.equal(restored.status, 201);
+    assert.deepEqual({ ...restored.body, id: job.id }, job);
+    assert.deepEqual((await send(`${base}/api/jobs/titles`, 'GET')).body, [
+      { id: restored.body.id, personId, jobTitle: 'Ward Nurse', company: 'Makati Med', status: 'Submitted' },
+    ]);
+    assert.equal((await send(`${base}/api/jobs/restore`, 'POST', { ...job, personId: 'nobody' })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('every page address serves the app', async () => {
+  const { app } = makeApp({});
+  const { server, base } = await listen(app);
+  try {
+    for (const page of ['people', 'skills', 'studio', 'jobs', 'settings']) {
+      const res = await fetch(`${base}/${page}`);
+      assert.equal(res.status, 200, page);
+      assert.match(await res.text(), /id="tab-jobs"/);
+    }
+    for (const file of ['marked', 'sweetalert2']) assert.equal((await fetch(`${base}/vendor/${file}.js`)).status, 200, file);
+    assert.equal((await fetch(`${base}/nowhere`)).status, 404);
+  } finally {
+    server.close();
+  }
+});

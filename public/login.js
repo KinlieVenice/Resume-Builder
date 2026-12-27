@@ -4,6 +4,12 @@ const el = (id) => document.getElementById(id);
 let options = { firstAccount: false, needsCode: false };
 let signingUp = false;
 
+// Back to the page the person asked for, but only if it is one of this app's own.
+function nextPage() {
+  const next = new URLSearchParams(window.location.search).get('next') || '';
+  return /^\/(people|skills|studio|jobs|settings)(\?job=\d+)?$/.test(next) ? next : '/';
+}
+
 function render() {
   el('login-title').textContent = signingUp ? 'Create your account' : 'Log in';
   el('login-btn').textContent = signingUp ? 'Create account' : 'Log in';
@@ -31,7 +37,7 @@ el('login-form').addEventListener('submit', async (event) => {
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
-    window.location.href = '/';
+    window.location.href = nextPage();
   } catch (err) {
     el('login-error').textContent = err.message;
   } finally {

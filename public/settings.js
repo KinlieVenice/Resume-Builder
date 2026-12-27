@@ -77,11 +77,31 @@ const refreshAi = async () => {
   await loadModels();
 };
 
-el('tab-settings').addEventListener('click', withLoading('Loading settings…', async () => {
-  showTab('settings');
+tabLoaders.settings = withLoading('Loading settings…', async () => {
+  renderDefaults();
   await refreshAi();
-}));
-el('ai-notice-btn').addEventListener('click', () => el('tab-settings').click());
+});
+el('ai-notice-btn').addEventListener('click', () => navigate('/settings'));
+
+function renderDefaults() {
+  const fill = (id, first, items, chosen) => {
+    el(id).replaceChildren(new Option(first, ''), ...items.map((item) => new Option(item.name, String(item.id))));
+    el(id).value = items.some((item) => String(item.id) === chosen) ? chosen : '';
+  };
+  fill('default-person', 'The last one you used', state.people, state.defaults.personId);
+  fill('default-skill', 'The last one used for that person', state.skills, state.defaults.skillId);
+}
+
+for (const id of ['default-person', 'default-skill']) {
+  el(id).addEventListener('change', withLoading('Saving your defaults…', async () => {
+    state.defaults = await fetchJson('/api/defaults', {
+      method: 'PUT',
+      body: { personId: el('default-person').value || null, skillId: el('default-skill').value || null },
+    });
+    if (!studioDraft()) await showStudio(null);
+    showToast('Defaults saved. New applications will start with them.');
+  }));
+}
 
 el('ai-source').addEventListener('change', withLoading('Loading models…', async () => {
   aiState.source = el('ai-source').value;
@@ -177,6 +197,7 @@ el('restore-input').addEventListener('change', withLoading('Restoring your backu
     const answer = await showAlert({ icon: 'warning', titleText: 'Replace everything with this backup?', text: 'All your current people, resume skills and saved jobs will be replaced. Download a backup of them first if you want to keep them.', showCancelButton: true, confirmButtonText: 'Replace everything', focusCancel: true });
     if (!answer.isConfirmed) return;
     const restored = await fetchJson('/api/restore', { method: 'POST', body: backup });
+    forgetDrafts();
     await showAlert({ icon: 'success', titleText: 'Backup restored', text: `${restored.people} people, ${restored.jobs} jobs, ${restored.skills} resume skills.` });
     window.location.reload();
   } catch (err) {

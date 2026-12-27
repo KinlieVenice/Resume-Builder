@@ -15,8 +15,8 @@ const { getSetting, setSetting } = require('./lib/settingsStore');
 const { KEY_PROVIDERS, listModels, isClaudeSubscriptionModel } = require('./lib/models');
 const { createGateway } = require('./lib/gateway');
 const { openAccounts } = require('./lib/accounts');
-const { createAccountsApp } = require('./lib/accountsApp');
-const { listJobs, findSavedJob, createJob, updateJob, deleteJob, parseJobFields } = require('./lib/jobsStore');
+const { createAccountsApp, PAGE_PATHS } = require('./lib/accountsApp');
+const { listJobs, listJobTitles, findSavedJob, createJob, updateJob, deleteJob, parseJobFields } = require('./lib/jobsStore');
 const { getSkill, listSkills, createSkill, updateSkill, deleteSkill } = require('./lib/skillsStore');
 const { composeSkillText, buildSkillMessages, parseSkillResponse } = require('./lib/skillBuilder');
 const { openDb } = require('./lib/db');
@@ -37,6 +37,7 @@ const isIsoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.
 
 const FOLLOW_UP_DAYS = 7;
 const AI_SOURCES = ['env', 'key', 'gateway'];
+const DRAFT_NAMES = ['studio', 'studioPrevious', 'profile', 'skill'];
 
 function createApp({
   db,
@@ -64,6 +65,10 @@ function createApp({
   app.use('/api/restore', express.json({ limit: '100mb' }));
   app.use(express.json({ limit: '5mb' }));
   app.use(express.static(path.join(__dirname, 'public')));
+  app.get('/vendor/marked.js', (req, res) => res.sendFile(require.resolve('marked/marked.min.js')));
+  app.get('/vendor/sweetalert2.js', (req, res) => res.sendFile(require.resolve('sweetalert2/dist/sweetalert2.all.min.js')));
+  // Every page is the same document; the browser shows the one in the address.
+  app.get(PAGE_PATHS, (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
   // Which AI to use: the key in .env, a key saved in Settings, or an account connected in 9router.
   function aiChoice() {
@@ -146,7 +151,7 @@ function createApp({
       suffix += 1;
     }
     writeCV(db, id, cv);
-    res.status(201).json({ id, ...cv });
+    res.status(201).json({ ...cv, id });
   });
 
   app.get('/api/cv/:id', (req, res) => {
@@ -388,10 +393,41 @@ function createApp({
 
   app.post('/api/restore', (req, res) => {
     try {
-      res.json(restoreBackup(db, req.body));
+      const restored = restoreBackup(db, req.body);
+      // Unfinished work belongs to the people and jobs that were just replaced.
+      for (const name of DRAFT_NAMES) setSetting(db, `draft.${name}`, null);
+      res.json(restored);
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
+  });
+
+  // Unfinished work, so a refresh or another device can pick it up again.
+  app.get('/api/drafts', (req, res) => {
+    res.json(Object.fromEntries(DRAFT_NAMES.map((name) => [name, getSetting(db, `draft.${name}`)])));
+  });
+
+  app.put('/api/drafts/:name', (req, res) => {
+    const { draft } = req.body || {};
+    if (!DRAFT_NAMES.includes(req.params.name) || typeof draft !== 'object') {
+      return res.status(400).json({ error: 'That is not a draft.' });
+    }
+    setSetting(db, `draft.${req.params.name}`, draft);
+    res.status(204).end();
+  });
+
+  // The person and resume skill a new application starts with.
+  app.get('/api/defaults', (req, res) => {
+    res.json(getSetting(db, 'defaults') || { personId: null, skillId: null });
+  });
+
+  app.put('/api/defaults', (req, res) => {
+    const { personId = null, skillId = null } = req.body || {};
+    if ([personId, skillId].some((id) => id !== null && typeof id !== 'string')) {
+      return res.status(400).json({ error: 'Pick a person and a resume skill from the lists.' });
+    }
+    setSetting(db, 'defaults', { personId, skillId });
+    res.json({ personId, skillId });
   });
 
   app.post('/api/export-docx', async (req, res) => {
@@ -418,6 +454,21 @@ function createApp({
       return res.status(400).json({ error: 'personId is required' });
     }
     res.json(listJobs(db, personId));
+  });
+
+  app.get('/api/jobs/titles', (req, res) => res.json(listJobTitles(db)));
+
+  // Undoes a delete: the browser sends back the job it just deleted.
+  app.post('/api/jobs/restore', (req, res) => {
+    const job = req.body || {};
+    if (!listPeople(db).some((person) => person.id === job.personId)) {
+      return res.status(400).json({ error: 'This job’s person no longer exists.' });
+    }
+    try {
+      res.status(201).json(createJob(db, job));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
   });
 
   app.post('/api/jobs', async (req, res) => {
