@@ -11,7 +11,7 @@ function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'resume-tailor-test-'));
 }
 
-function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn, skillBuildFn } = {}) {
+function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn, skillBuildFn, ...extra } = {}) {
   const db = openDb(':memory:');
   const skillPath = path.join(tmpDir(), 'SKILL.md');
   fs.writeFileSync(skillPath, 'TEST SKILL RULES');
@@ -29,6 +29,7 @@ function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn, ski
     skillPath,
     generalSkillPath: promptFile('GENERAL.md', 'TEST GENERAL RULES'),
     coreRulesPath: promptFile('CORE.md', 'TEST CORE RULES'),
+    coverLetterPath: promptFile('COVER_LETTER.md', 'TEST LETTER RULES'),
     buildSkillPath: promptFile('BUILD_SKILL.md', 'TEST BUILDER RULES'),
     extractSkillPath,
     extractJobSkillPath,
@@ -40,6 +41,7 @@ function makeApp({ tailorFn, baseUrl, extractFn, pdfParseImpl, jobExtractFn, ski
     pdfParseImpl,
     jobExtractFn,
     skillBuildFn,
+    ...extra,
   });
   return { app, db };
 }
@@ -530,6 +532,140 @@ test('POST /api/skills/generate returns 502 when the model reply is unusable', a
     const res = await send(`${base}/api/skills/generate`, 'POST', { request: 'nurse' });
     assert.equal(res.status, 502);
     assert.match(res.body.error, /missing ## SKILL_NAME/);
+  } finally {
+    server.close();
+  }
+});
+
+const extractedJob = async () => '{"jobTitle": "Nurse", "company": "Acme", "briefDesc": "", "salary": ""}';
+
+test('POST /api/cover-letter sends the CV, job, resume and notes, and returns the letter', async () => {
+  let sent;
+  const coverLetterFn = async ({ messages }) => {
+    sent = messages;
+    return '## COVER_LETTER\nAda\n\nDear Hiring Manager,\n\nHello.\n\nSincerely,\nAda';
+  };
+  const { app } = makeApp({ coverLetterFn });
+  const { server, base } = await listen(app);
+  try {
+    await send(`${base}/api/people`, 'POST', { name: 'Ada', skills: ['Triage'] });
+    const res = await send(`${base}/api/cover-letter`, 'POST', {
+      personId: 'ada', jobDescription: 'Ward nurse', resume: '# Ada resume', notes: 'Referred by Bo', date: 'January 5, 2027',
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.body.coverLetter, /^Ada\n[\s\S]*Sincerely,\nAda$/);
+    assert.equal(sent[0].content, 'TEST LETTER RULES');
+    for (const part of ['Triage', 'Ward nurse', '# Ada resume', 'Referred by Bo', 'January 5, 2027']) {
+      assert.ok(sent[1].content.includes(part), part);
+    }
+    assert.equal((await send(`${base}/api/cover-letter`, 'POST', { personId: 'nobody', jobDescription: 'x' })).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/jobs keeps the documents, sets a follow-up date, and recognizes the same post without a link', async () => {
+  const { app } = makeApp({ jobExtractFn: extractedJob });
+  const { server, base } = await listen(app);
+  try {
+    const body = { personId: 'ada', jobDescription: 'Ward nurse', resume: '# Ada', coverLetter: 'Dear', dateApplied: '2026-12-28' };
+    const first = await send(`${base}/api/jobs`, 'POST', body);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.dateApplied, '2026-12-28');
+    assert.equal(first.body.followUpDate, '2027-01-04');
+    assert.equal(first.body.resume, '# Ada');
+    assert.equal(first.body.coverLetter, 'Dear');
+    assert.equal(first.body.jobDescription, 'Ward nurse');
+
+    const again = await send(`${base}/api/jobs`, 'POST', { ...body, resume: '# Changed' });
+    assert.equal(again.body.alreadySaved, true);
+    assert.equal(again.body.resume, '# Ada', 'saved documents are only replaced on request');
+
+    const cleared = await send(`${base}/api/jobs/${first.body.id}`, 'PUT', { followUpDate: null, notes: 'Call Bo' });
+    assert.equal(cleared.body.followUpDate, null);
+    assert.equal(cleared.body.notes, 'Call Bo');
+    assert.equal(cleared.body.resume, '# Ada');
+  } finally {
+    server.close();
+  }
+});
+
+test('the AI in use can be switched to 9router, and nothing falls back silently', async () => {
+  const calls = [];
+  const gateway = {
+    start: async () => {},
+    status: async () => ({ running: true, port: 1, password: 'p', connections: 1 }),
+    connection: async () => ({ apiKey: 'local-key', baseUrl: 'http://gw/v1' }),
+  };
+  const testFn = async ({ messages, ...ai }) => { calls.push(ai); return 'ready'; };
+  const { app } = makeApp({ gateway, testFn, apiKey: undefined });
+  const { server, base } = await listen(app);
+  try {
+    assert.deepEqual((({ source, model, envAvailable }) => ({ source, model, envAvailable }))((await send(`${base}/api/ai`, 'GET')).body), {
+      source: 'gateway', model: null, envAvailable: false,
+    });
+    const unset = await send(`${base}/api/ai/test`, 'POST');
+    assert.equal(unset.status, 502);
+    assert.match(unset.body.error, /Open Settings/);
+
+    assert.equal((await send(`${base}/api/ai`, 'PUT', { source: 'gateway', model: 'cc/claude-opus-5-5' })).status, 400);
+    assert.equal((await send(`${base}/api/ai`, 'PUT', { source: 'gateway', model: 'gemini/pro' })).status, 200);
+    assert.equal((await send(`${base}/api/ai/test`, 'POST')).status, 200);
+    assert.deepEqual(calls, [{ apiKey: 'local-key', baseUrl: 'http://gw/v1', model: 'gemini/pro' }]);
+  } finally {
+    server.close();
+  }
+});
+
+test('GET /api/ai/models hides the unusable catalog until an account is connected', async () => {
+  let connections = 0;
+  const gateway = { status: async () => ({ connections }), connection: async () => ({ apiKey: 'k', baseUrl: 'b' }) };
+  const { app } = makeApp({ gateway, listModelsFn: async () => ['gemini/pro'] });
+  const { server, base } = await listen(app);
+  try {
+    assert.deepEqual((await send(`${base}/api/ai/models?source=gateway`, 'GET')).body, []);
+    connections = 1;
+    assert.deepEqual((await send(`${base}/api/ai/models?source=gateway`, 'GET')).body, ['gemini/pro']);
+  } finally {
+    server.close();
+  }
+});
+
+test('a backup restores everything, and a bad one changes nothing', async () => {
+  const { app } = makeApp({ jobExtractFn: extractedJob });
+  const { server, base } = await listen(app);
+  try {
+    await send(`${base}/api/people`, 'POST', { name: 'Ada' });
+    await send(`${base}/api/jobs`, 'POST', { personId: 'ada', jobDescription: 'x', resume: '# Ada' });
+    await send(`${base}/api/skills`, 'POST', { name: 'Nurse', content: 'c' });
+    const { body: backup } = await send(`${base}/api/backup`, 'GET');
+
+    await send(`${base}/api/cv/ada`, 'DELETE');
+    assert.deepEqual((await send(`${base}/api/jobs?personId=ada`, 'GET')).body, [], 'jobs go with the person');
+
+    assert.deepEqual((await send(`${base}/api/restore`, 'POST', backup)).body, { people: 1, jobs: 1, skills: 1 });
+    assert.equal((await send(`${base}/api/jobs?personId=ada`, 'GET')).body[0].resume, '# Ada');
+
+    assert.equal((await send(`${base}/api/restore`, 'POST', { people: [] })).status, 400);
+    assert.equal((await send(`${base}/api/restore`, 'POST', { ...backup, jobs: [{ id: 1 }] })).status, 400);
+    assert.equal((await send(`${base}/api/people`, 'GET')).body.length, 1);
+    assert.equal((await send(`${base}/api/jobs?personId=ada`, 'GET')).body.length, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test('APP_PASSWORD protects pages and the API', async () => {
+  const { app } = makeApp({ appPassword: 'sesame' });
+  const { server, base } = await listen(app);
+  const status = async (path, password) => (await fetch(base + path, {
+    headers: password ? { Authorization: `Basic ${Buffer.from(`me:${password}`).toString('base64')}` } : {},
+  })).status;
+  try {
+    assert.equal(await status('/api/people'), 401);
+    assert.equal(await status('/'), 401);
+    assert.equal(await status('/api/people', 'wrong'), 401);
+    assert.equal(await status('/api/people', 'sesame'), 200);
   } finally {
     server.close();
   }

@@ -25,6 +25,7 @@ test('profile save clears new and edited profiles only after a successful respon
           assert.equal(options.method, id ? 'PUT' : 'POST');
           return { ok, json: async () => ({ error: 'Save failed' }) };
         },
+        setProfileJson: (json) => { elements['cv-json'].value = json; },
         renderPeopleList() {}, loadPeople: async () => {},
       });
       vm.runInContext(handler, context);
