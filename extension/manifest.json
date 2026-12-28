@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Tailor",
+  "version": "2.0.0",
+  "description": "Highlight a job post on any page, right-click, and create a tailored resume or cover letter.",
+  "minimum_chrome_version": "111",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "permissions": ["activeTab", "contextMenus", "scripting", "storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Open Tailor" },
+  "options_ui": { "page": "options.html" }
+}

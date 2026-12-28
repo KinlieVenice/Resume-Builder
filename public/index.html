@@ -2,25 +2,34 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Tailor</title>
+  <meta name="theme-color" content="#202e27" />
+  <meta name="apple-mobile-web-app-title" content="Tailor" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="/vendor/marked.js"></script>
 </head>
 <body>
   <aside class="sidebar">
     <a class="brand" href="/" aria-label="Tailor home"><span class="brand-mark">t.</span> tailor<span class="brand-dot">®</span></a>
     <p class="nav-label">YOUR WORKSPACE</p>
     <nav aria-label="Workspace">
-      <button id="tab-people" class="tab-btn active" aria-controls="people-panel" aria-pressed="true"><span aria-hidden="true">01</span> People <span class="nav-arrow" aria-hidden="true">↗</span></button>
-      <button id="tab-tailor" class="tab-btn" aria-controls="tailor-panel" aria-pressed="false"><span aria-hidden="true">02</span> Resume studio <span class="nav-arrow" aria-hidden="true">↗</span></button>
-      <button id="tab-jobs" class="tab-btn" aria-controls="jobs-panel" aria-pressed="false"><span aria-hidden="true">03</span> Job tracker <span class="nav-arrow" aria-hidden="true">↗</span></button>
+      <a id="tab-people" class="tab-btn" href="/people"><span class="nav-number" aria-hidden="true">01</span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg><span class="nav-long">People</span><span class="nav-short">People</span><span class="nav-arrow" aria-hidden="true">↗</span></a>
+      <a id="tab-skills" class="tab-btn" href="/skills"><span class="nav-number" aria-hidden="true">02</span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span class="nav-long">Resume skills</span><span class="nav-short">Skills</span><span class="nav-arrow" aria-hidden="true">↗</span></a>
+      <a id="tab-tailor" class="tab-btn" href="/studio"><span class="nav-number" aria-hidden="true">03</span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg><span class="nav-long">Resume studio</span><span class="nav-short">Studio</span><span class="nav-arrow" aria-hidden="true">↗</span></a>
+      <a id="tab-jobs" class="tab-btn" href="/jobs"><span class="nav-number" aria-hidden="true">04</span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/></svg><span class="nav-long">Job tracker</span><span class="nav-short">Jobs</span><span class="nav-arrow" aria-hidden="true">↗</span></a>
+      <a id="tab-settings" class="tab-btn" href="/settings"><span class="nav-number" aria-hidden="true">05</span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg><span class="nav-long">Settings</span><span class="nav-short">Settings</span><span class="nav-arrow" aria-hidden="true">↗</span></a>
     </nav>
     <div class="sidebar-note"><span class="asterisk" aria-hidden="true">✳</span><p>Your next chapter<br>starts here.</p><small>A little intention.<br>A better application.</small></div>
+    <button id="open-shortcuts-btn" class="sidebar-link">Keyboard shortcuts <kbd>?</kbd></button>
     <div class="sidebar-footer">TAILOR / CAREER WORKSPACE</div>
   </aside>
   <div class="workspace">
-  <header class="topbar"><span>MAKE YOUR EXPERIENCE COUNT</span><span class="workspace-tag"><i></i> Personal workspace</span></header>
+  <header class="topbar"><span class="tagline">MAKE YOUR EXPERIENCE COUNT</span><button id="search-btn" class="search-btn"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Search</span> <kbd><span class="mod-key"></span>K</kbd></button><span class="workspace-tag"><i></i> <span id="account-name">Personal workspace</span> <button id="logout-btn" class="link-btn">Log out</button></span></header>
+  <div id="ai-notice" class="ai-notice hidden"><span>Connect an AI account to import and tailor resumes.</span><button id="ai-notice-btn">Set up your AI ↗</button></div>
   <main id="people-panel" class="panel">
     <div class="page-heading"><h1>People</h1></div>
     <div class="section-line"><span>YOUR PEOPLE</span><span>Build once. Tailor for every opportunity.</span></div>
@@ -28,16 +37,18 @@
       <div class="people-list">
         <p class="eyebrow">PROFILE LIBRARY</p><h2>Who’s up next?</h2>
         <ul id="people-list" aria-label="Saved profiles"></ul>
-        <button id="new-person-btn">+ Add person</button>
-        <label for="upload-pdf-input" id="upload-label" class="upload-label"><span aria-hidden="true">↑</span> Import a resume <small>Choose a PDF to get started</small></label>
+        <button id="new-person-btn" class="add-btn">+ Add person</button>
+        <label for="upload-pdf-input" id="upload-label" class="upload-label"><span aria-hidden="true">↑</span> Import a resume <small>Choose a PDF, or drop one anywhere</small></label>
         <input type="file" id="upload-pdf-input" accept="application/pdf" class="file-input" />
         <div id="upload-status" class="upload-progress hidden" role="status" aria-live="polite"><span class="upload-spinner" aria-hidden="true"></span><div><strong>Extracting your resume…</strong><small>Please wait. Your profile will appear in the editor when ready.</small></div></div>
         <p id="upload-error" class="error" role="alert"></p>
       </div>
       <div class="cv-editor">
-        <div class="card-heading"><div><p class="eyebrow">MASTER PROFILE</p><h2 id="cv-editor-title">New person</h2></div><span class="format-tag">JSON</span></div>
-        <p class="hint" id="cv-hint">Your complete story, ready to tailor. Edit your name, contact, summary, skills, experience, projects, and education below.</p><label for="cv-json" class="editor-label">Profile source</label>
-        <textarea id="cv-json" aria-describedby="cv-hint" placeholder='Add a person or import a resume to begin…' rows="18" spellcheck="false"></textarea>
+        <div class="card-heading"><div><p class="eyebrow">MASTER PROFILE</p><h2 id="cv-editor-title">New person</h2><p id="profile-draft-status" class="draft-status" role="status"></p></div><div class="view-toggle" role="group" aria-label="Profile view"><button id="view-form-btn" aria-pressed="true">Form</button><button id="view-json-btn" aria-pressed="false">JSON</button></div></div>
+        <p class="hint" id="cv-hint">Your complete story, ready to tailor. Include everything true about your work, with numbers where you can. Each resume picks only what fits the job.</p>
+        <div id="profile-form" class="profile-form"></div>
+        <div id="profile-json" class="hidden"><label for="cv-json" class="editor-label">Profile source</label>
+        <textarea id="cv-json" aria-describedby="cv-hint" placeholder='Add a person or import a resume to begin…' rows="18" spellcheck="false"></textarea></div>
         <div class="cv-editor-actions">
           <button id="save-cv-btn" class="primary">Save profile <span aria-hidden="true">↗</span></button>
           <button id="delete-cv-btn" class="danger">Delete</button>
@@ -47,33 +58,72 @@
     </div>
   </main>
 
+  <main id="skills-panel" class="panel hidden">
+    <div class="page-heading"><h1>Resume skills</h1></div>
+    <div class="section-line"><span>YOUR CRITERIA</span><span>Set the rules once. Use them for every job.</span></div>
+    <div class="people-layout">
+      <div class="people-list">
+        <p class="eyebrow">SKILL LIBRARY</p><h2>What kind of role?</h2>
+        <ul id="skills-list" aria-label="Resume skills"></ul>
+        <button id="new-skill-btn" class="add-btn">+ New skill</button>
+      </div>
+      <div class="cv-editor">
+        <div class="card-heading"><div><p class="eyebrow">RESUME SKILL</p><h2 id="skill-editor-title">New skill</h2><p id="skill-draft-status" class="draft-status" role="status"></p></div><span id="skill-built-in-tag" class="format-tag hidden">BUILT-IN</span></div>
+        <p class="hint">A resume skill tells the AI how to write a resume: which sections to use, what to highlight, tone and length. It never adds facts that aren’t in the profile.</p>
+        <div id="skill-ai" class="skill-ai">
+          <label for="skill-request" id="skill-request-label" class="editor-label">Describe the job or resume you want</label>
+          <textarea id="skill-request" rows="4"></textarea>
+          <div class="cv-editor-actions">
+            <button id="generate-skill-btn">Draft with AI</button>
+            <button id="undo-skill-btn" class="hidden">Undo AI change</button>
+          </div>
+          <p id="skill-ai-status" class="status" role="status"></p>
+          <p id="skill-ai-error" class="error" role="alert"></p>
+        </div>
+        <label for="skill-name" class="editor-label">Skill name</label>
+        <input type="text" id="skill-name" placeholder="e.g. Registered nurse" />
+        <label for="skill-content" class="editor-label">Criteria</label>
+        <textarea id="skill-content" rows="18" placeholder="Write your own criteria here, or let AI draft them above…"></textarea>
+        <div class="cv-editor-actions">
+          <button id="save-skill-btn" class="primary">Save skill</button>
+          <button id="copy-skill-btn">Make an editable copy</button>
+          <button id="use-skill-btn">Use in Resume studio ↗</button>
+          <button id="delete-skill-btn" class="danger">Delete</button>
+        </div>
+        <p id="skill-error" class="error" role="alert"></p>
+      </div>
+    </div>
+  </main>
+
   <main id="tailor-panel" class="panel hidden">
     <div class="page-heading"><h1>Resume studio</h1></div>
     <div class="section-line"><span>RESUME STUDIO</span><span>A considered application starts here.</span></div>
-    <div class="studio-intro"><span aria-hidden="true">✳</span><p><strong>One profile. New possibilities.</strong><br>Choose a person, add the role, and tailor. Review your resume and compatibility before exporting.</p></div>
+    <div class="studio-intro"><span aria-hidden="true">✳</span><p><strong>One profile. New possibilities.</strong><br>Choose a person and a resume skill, add the role, and tailor. Review your resume and compatibility before exporting.</p></div>
     <div class="tailor-controls">
+      <div class="studio-actions"><button id="new-application-btn" class="small-btn">+ New application</button><button id="previous-application-btn" class="small-btn hidden"></button><p id="studio-draft-status" class="draft-status" role="status"></p></div>
       <label for="person-select">01 — Choose your profile</label>
       <select id="person-select"></select>
-      <label for="job-description">02 — Tell us about the opportunity</label>
+      <label for="skill-select">02 — Choose a resume skill</label>
+      <select id="skill-select" aria-describedby="skill-select-hint"></select>
+      <p id="skill-select-hint" class="hint">Sets how the resume is written. We’ll remember your choice for this person. <button id="manage-skills-btn" class="link-btn">Create or edit skills</button></p>
+      <label for="job-description">03 — Tell us about the opportunity</label>
       <textarea id="job-description" rows="10" placeholder="Paste the job description here"></textarea>
-      <label for="job-link">03 — Job link <span class="optional">(optional)</span></label>
+      <label for="job-link">04 — Job link <span class="optional">(optional)</span></label>
       <input type="text" id="job-link" placeholder="https://..." />
       <button id="tailor-btn" class="primary">Tailor my resume ↗</button>
       <p id="tailor-error" class="error" role="alert"></p>
     </div>
 
     <div class="tailor-results hidden" id="tailor-results">
-      <div class="resume-column">
-        <p class="eyebrow">YOUR NEXT DRAFT</p><h2><label for="resume-markdown">Make it yours.</label></h2><p class="hint">Review and edit your resume before exporting.</p>
+      <div class="resume-column document">
+        <p class="eyebrow">YOUR NEXT DRAFT</p><h2><label for="resume-markdown">Make it yours.</label></h2><p class="hint">This is how it will print. Choose Edit to change the text.</p>
         <textarea id="resume-markdown" rows="30" spellcheck="false"></textarea>
         <div class="resume-actions">
           <button id="export-docx-btn">Save as Word</button>
           <button id="print-btn">Export as PDF</button>
-          <button id="save-job-btn">Save job</button>
         </div>
         <p id="export-error" class="error" role="alert"></p>
-        <p id="save-job-status" class="status" role="status"></p>
-        <p id="save-job-error" class="error" role="alert"></p>
+        <div id="resume-check" class="check-box hidden"></div>
       </div>
       <div class="match-column">
         <p class="eyebrow">THE FIT</p><h2>Compatibility</h2>
@@ -81,35 +131,191 @@
         <div id="match-report" class="match-report"></div>
       </div>
     </div>
+
+    <div class="studio-card">
+      <p class="eyebrow">COVER LETTER</p><h2>Say why it’s you.</h2>
+      <label for="letter-notes" class="editor-label">Anything to mention? (optional)</label>
+      <textarea id="letter-notes" rows="3" aria-describedby="letter-notes-hint" placeholder="e.g. My former manager Ana Reyes referred me. I want to move into pediatric care."></textarea>
+      <p id="letter-notes-hint" class="hint">Why this job, who referred you, or why you’re changing careers. The AI can’t know this, and it’s what makes a letter sound like you.</p>
+      <button id="letter-btn" class="primary">Write my cover letter ↗</button>
+      <p id="letter-error" class="error" role="alert"></p>
+      <div id="letter-results" class="document hidden">
+        <label for="letter-text" class="editor-label">Your letter <span id="letter-count"></span></label>
+        <textarea id="letter-text" rows="22"></textarea>
+        <div class="resume-actions">
+          <button id="letter-docx-btn">Save as Word</button>
+          <button id="letter-print-btn">Export as PDF</button>
+        </div>
+        <div id="letter-check" class="check-box hidden"></div>
+      </div>
+    </div>
+
+    <div class="studio-card save-card">
+      <div><p class="eyebrow">KEEP IT TOGETHER</p><p class="hint">Saves the job post, resume and cover letter to your Job tracker, so you know what you sent when they call.</p></div>
+      <button id="save-job-btn" class="primary">Save job</button>
+      <p id="save-job-status" class="status" role="status"></p>
+      <p id="save-job-error" class="error" role="alert"></p>
+    </div>
   </main>
 
   <main id="jobs-panel" class="panel hidden">
     <div class="page-heading"><h1>Job tracker</h1></div>
     <div class="section-line"><span>YOUR OPPORTUNITIES</span><span>Keep the next chapter in sight.</span></div>
     <div class="jobs-controls">
-      <label for="jobs-person-select">Person</label>
-      <select id="jobs-person-select"></select>
+      <label>Person<select id="jobs-person-select"></select></label>
+      <label class="jobs-search">Search<input type="search" id="jobs-search" placeholder="Job, company, status or notes" /></label>
+      <label>Sort by<select id="jobs-sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="nextStep">Next step</option><option value="jobTitle">Job title</option><option value="company">Company</option><option value="status">Status</option></select></label>
+      <div class="view-toggle" role="group" aria-label="Tracker view"><button id="jobs-list-btn" aria-pressed="true">List</button><button id="jobs-board-btn" aria-pressed="false">Board</button></div>
+    </div>
+    <p id="follow-up-summary" class="follow-up-summary hidden" role="status"></p>
+    <p id="jobs-empty" class="jobs-empty hidden"></p>
+
+    <div id="jobs-list">
+      <div class="table-scroll" role="region" aria-label="Job applications" tabindex="0"><table id="jobs-table">
+        <thead>
+          <tr>
+            <th><button data-sort="newest">Applied</button></th>
+            <th><button data-sort="jobTitle">Job title</button></th>
+            <th>Brief desc</th>
+            <th><button data-sort="company">Company</button></th>
+            <th>Salary</th>
+            <th><button data-sort="status">Status</button></th>
+            <th><button data-sort="nextStep">Next step</button></th>
+            <th>Link</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="jobs-table-body"></tbody>
+      </table></div>
+      <div id="jobs-cards" class="jobs-cards"></div>
+    </div>
+    <div id="jobs-board" class="jobs-board hidden"></div>
+    <p class="hint jobs-note">Save opportunities from Resume studio. Open a job to see what you sent, add notes, and change any detail.</p>
+
+    <section id="job-details" class="studio-card hidden" aria-labelledby="job-details-title">
+      <div class="card-heading"><div><h2 id="job-details-title" tabindex="-1"></h2><p id="job-details-status" class="draft-status" role="status"></p></div><button id="close-job-btn" class="small-btn">Close</button></div>
+      <div class="form-grid">
+        <label class="form-field">Job title<input type="text" id="job-title" /></label>
+        <label class="form-field">Company<input type="text" id="job-company" /></label>
+        <label class="form-field">Status<select id="job-status"></select></label>
+        <label class="form-field">Date applied<input type="date" id="job-date-applied" /></label>
+        <label class="form-field">Interview date<input type="date" id="job-interview-date" /></label>
+        <label class="form-field">Follow up on<input type="date" id="job-follow-up-date" /></label>
+        <label class="form-field">Salary<input type="text" id="job-salary" /></label>
+        <label class="form-field">Link<input type="text" id="job-posting-link" inputmode="url" /></label>
+      </div>
+      <label class="form-field">Brief description<input type="text" id="job-brief-desc" /></label>
+      <label class="form-field">Notes<textarea id="job-notes" rows="4" placeholder="Contact names, questions to ask, what they said…"></textarea></label>
+      <div class="document">
+        <label class="document-label" for="job-resume">Resume you sent</label>
+        <textarea id="job-resume" rows="14"></textarea>
+        <div class="resume-actions"><button id="job-resume-docx-btn">Save as Word</button><button id="job-resume-print-btn">Export as PDF</button></div>
+      </div>
+      <div class="document">
+        <label class="document-label" for="job-letter">Cover letter you sent</label>
+        <textarea id="job-letter" rows="14"></textarea>
+        <div class="resume-actions"><button id="job-letter-docx-btn">Save as Word</button><button id="job-letter-print-btn">Export as PDF</button></div>
+      </div>
+      <label class="form-field">Job post<textarea id="job-post" rows="10"></textarea></label>
+      <div class="resume-actions"><button id="delete-job-btn" class="danger">Delete job</button></div>
+      <p id="job-details-error" class="error" role="alert"></p>
+    </section>
+  </main>
+
+  <main id="settings-panel" class="panel hidden">
+    <div class="page-heading"><h1>Settings</h1></div>
+    <div class="section-line"><span>YOUR AI</span><span id="ai-current"></span></div>
+    <div class="studio-card">
+      <label class="form-field">Connect with<select id="ai-source"><option value="gateway">My own AI account (9router)</option><option value="key">An API key</option><option value="env">The API key in the .env file</option></select></label>
+      <div id="key-steps">
+        <p class="hint">Your key is stored with your account on the computer running this app, and is used only for your account. Your profile and job posts are sent to the service you pick.</p>
+        <p id="key-current" class="status" role="status"></p>
+        <div class="inline-fields">
+          <select id="key-provider" aria-label="AI service"><option value="openrouter">OpenRouter (many models, including Claude)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option></select>
+          <input type="password" id="key-value" autocomplete="off" placeholder="Paste your API key" aria-label="API key" />
+          <button id="save-key-btn">Save key</button><button id="remove-key-btn" class="danger">Remove key</button>
+        </div>
+      </div>
+      <div id="gateway-steps">
+        <p class="hint">9router runs on this computer and lets you connect an AI account, then use its models here. Your profile and job posts are sent to whichever AI you pick.</p>
+        <button id="start-gateway-btn" class="primary">Start 9router</button>
+        <div id="gateway-login">
+          <label for="gateway-password" class="editor-label">1. Copy this password, then open 9router and sign in</label>
+          <div class="inline-fields"><input type="text" id="gateway-password" readonly /><button id="copy-password-btn">Copy</button><a id="open-gateway-link" class="button-link" target="_blank" rel="noopener">Open 9router ↗</a></div>
+          <p class="editor-label">2. Under Providers, connect an AI account</p>
+          <p class="hint">An API key is the most reliable choice, for example from OpenRouter, Google Gemini, OpenAI or Anthropic. Don’t connect a Claude Pro or Max login: Anthropic doesn’t allow those in other apps, so those models are left out here. Other subscription logins may have similar rules, and free models may use what you send for training. Check before you send a resume through them.</p>
+          <p id="gateway-connections" class="status" role="status"></p>
+        </div>
+      </div>
+      <div id="model-picker">
+        <label for="model-search" class="editor-label">Pick a model</label>
+        <div class="inline-fields"><input type="text" id="model-search" placeholder="Search models…" /><button id="refresh-models-btn">Refresh</button></div>
+        <select id="model-select" size="8" aria-label="Models"></select>
+        <p id="model-empty" class="hint" role="status"></p>
+        <button id="save-ai-btn" class="primary">Save and test</button>
+      </div>
+      <p id="ai-status" class="status" role="status"></p>
+      <p id="ai-error" class="error" role="alert"></p>
     </div>
 
-    <div class="table-scroll" role="region" aria-label="Job applications" tabindex="0"><table id="jobs-table">
-      <thead>
-        <tr>
-          <th>Date Applied</th>
-          <th>Job Title</th>
-          <th>Brief Desc</th>
-          <th>Company</th>
-          <th>Salary</th>
-          <th>Status</th>
-          <th>Link</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody id="jobs-table-body"></tbody>
-    </table></div><p class="hint jobs-note">Save opportunities from Resume studio. Select Edit on an application to update its progress.</p>
+    <div class="section-line backup-line"><span>YOUR DEFAULTS</span><span>What every new application starts with.</span></div>
+    <div class="studio-card">
+      <div class="form-grid">
+        <label class="form-field">Person<select id="default-person"></select></label>
+        <label class="form-field">Resume skill<select id="default-skill"></select></label>
+      </div>
+      <p class="hint">The browser extension uses these too. With it, you can highlight a job post on any site, right-click, and create a resume or cover letter. See “Browser extension” in the README to add it to Chrome or Edge.</p>
+    </div>
+
+    <div class="section-line backup-line"><span>YOUR DATA</span><span>Only your account can see it in the app.</span></div>
+    <div class="studio-card">
+      <p class="hint">A backup holds all your people, resume skills and saved jobs. It contains personal details, so keep it somewhere private. AI logins and keys aren’t included.</p>
+      <div class="resume-actions">
+        <a class="button-link" href="/api/backup" download>Download backup</a>
+        <label class="button-link" for="restore-input">Restore a backup</label>
+        <input type="file" id="restore-input" class="visually-hidden" accept="application/json,.json" />
+      </div>
+      <p id="backup-error" class="error" role="alert"></p>
+    </div>
+
+    <div class="section-line backup-line"><span>YOUR PASSWORD</span><span>Changing it logs you out everywhere else.</span></div>
+    <form id="password-form" class="studio-card">
+      <div class="form-grid">
+        <label class="form-field">Current password<input type="password" id="current-password" autocomplete="current-password" required /></label>
+        <label class="form-field">New password<input type="password" id="new-password" autocomplete="new-password" required minlength="8" /></label>
+      </div>
+      <div class="resume-actions"><button id="change-password-btn">Change password</button></div>
+      <p id="password-status" class="status" role="status"></p>
+      <p id="password-error" class="error" role="alert"></p>
+    </form>
   </main>
 
   </div>
-  <div id="print-view" class="hidden"></div>
+  <div id="print-view" class="paper hidden"></div>
+  <div id="drop-hint" class="drop-hint" aria-hidden="true">Drop your resume PDF to import it</div>
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <dialog id="palette" class="palette" aria-label="Search">
+    <div class="palette-body">
+      <input type="text" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search people, jobs, skills and pages" placeholder="Search people, jobs, skills and pages…" autocomplete="off" />
+      <ul id="palette-list" role="listbox" aria-label="Results"></ul>
+      <p id="palette-empty" class="hint hidden">Nothing matches.</p>
+    </div>
+  </dialog>
+  <dialog id="shortcuts-dialog" class="palette" aria-labelledby="shortcuts-title">
+    <div class="palette-body shortcuts-body">
+      <div class="card-heading"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button id="close-shortcuts-btn" class="small-btn">Close</button></div>
+      <dl>
+        <div><dt><kbd><span class="mod-key"></span>K</kbd></dt><dd>Search and jump to anything</dd></div>
+        <div><dt><kbd><span class="mod-key"></span>S</kbd></dt><dd>Save what you’re editing</dd></div>
+        <div><dt><kbd><span class="mod-key"></span>Enter</kbd></dt><dd>Create the resume, letter or skill you’re describing</dd></div>
+        <div><dt><kbd><span class="mod-key"></span>P</kbd></dt><dd>Print the resume or letter on screen</dd></div>
+        <div><dt><kbd>/</kbd></dt><dd>Search your jobs</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close the open job or window</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Show this list</dd></div>
+      </dl>
+    </div>
+  </dialog>
 
   <p id="operation-error" role="alert"></p>
   <dialog id="loading-dialog" aria-labelledby="loading-message" aria-describedby="loading-detail" tabindex="-1">
@@ -117,7 +323,14 @@
     <h2 id="loading-message" role="status" aria-live="polite">Working…</h2>
     <p id="loading-detail">Please wait while we finish. This may take a moment.</p>
   </dialog>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
+  <script src="/vendor/sweetalert2.js"></script>
   <script src="app.js"></script>
+  <script src="drafts.js"></script>
+  <script src="documents.js"></script>
+  <script src="jobs.js"></script>
+  <script src="profileForm.js"></script>
+  <script src="settings.js"></script>
+  <script src="shortcuts.js"></script>
+  <script src="start.js"></script>
 </body>
 </html>
