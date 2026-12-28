@@ -1,10 +1,3 @@
 node_modules/
-.git/
 .dockerignore
 .gitignore
-# Never bake secrets or personal data into the image.
-.env
-.env.*
-!.env.example
-data/
-cvs/

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 
-test('saving a profile keeps it open, and a failed save changes nothing', async () => {
+test('profile save clears new and edited profiles only after a successful response', async () => {
   const source = readFileSync('public/app.js', 'utf8');
   const handler = source.slice(source.indexOf("el('save-cv-btn').addEventListener"), source.indexOf("el('delete-cv-btn').addEventListener"));
   for (const id of [null, 'ada']) {
@@ -18,28 +18,26 @@ test('saving a profile keeps it open, and a failed save changes nothing', async 
       };
       const state = { selectedPersonId: id };
       const context = vm.createContext({
-        showToast: (message) => alerts.push(message),
+        showAlert: async options => alerts.push(options.titleText),
         el: key => elements[key], state, withLoading: (_, action) => action,
-        fetchJson: async (url, options) => {
+        fetch: async (url, options) => {
           assert.equal(url, id ? '/api/cv/ada' : '/api/people');
           assert.equal(options.method, id ? 'PUT' : 'POST');
-          if (!ok) throw new Error('Save failed');
-          return { id: 'ada', name: 'Ada' };
+          return { ok, json: async () => ({ error: 'Save failed' }) };
         },
-        profileChanged() {}, loadPeople: async () => {},
+        renderPeopleList() {}, loadPeople: async () => {},
       });
       vm.runInContext(handler, context);
-      assert.equal(elements['cv-json'].value, json);
       if (ok) {
         await save();
-        assert.deepEqual(alerts, ['Profile saved']);
-        assert.equal(state.savedProfile, json);
-        assert.equal(state.selectedPersonId, 'ada');
-        assert.equal(elements['cv-editor-title'].textContent, 'Ada');
+        assert.deepEqual(alerts, ['Successfully saved']);
+        assert.equal(elements['cv-json'].value, '');
+        assert.equal(state.selectedPersonId, null);
+        assert.equal(elements['cv-editor-title'].textContent, 'New person');
       } else {
         await assert.rejects(save(), /Save failed/);
         assert.deepEqual(alerts, []);
-        assert.equal(state.savedProfile, undefined);
+        assert.equal(elements['cv-json'].value, json);
         assert.equal(state.selectedPersonId, id);
       }
     }

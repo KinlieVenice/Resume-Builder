@@ -5,21 +5,18 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test",
-    "reset-password": "node scripts/reset-password.js"
+    "test": "node --test"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=18"
   },
   "dependencies": {
-    "9router": "0.6.5",
     "docx": "^9.7.1",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "marked": "^12.0.2",
     "multer": "^2.4.0",
-    "pdf-parse": "^2.4.5",
-    "sweetalert2": "11.26.40"
+    "pdf-parse": "^2.4.5"
   },
   "devDependencies": {
     "jszip": "^3.10.2"
